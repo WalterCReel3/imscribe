@@ -400,7 +400,9 @@ def test_a_sub_pixel_share_still_counts_as_scrolling_for_the_mark() -> None:
 
 def test_an_invalid_mouse_position_scrolls_nothing_and_clamps_nothing() -> None:
     # ImGui's "no mouse" is -FLT_MAX: finite, and far above every pane.
-    fake = _Imgui(mouse=(-3.4e38, -3.4e38), scroll=(50.0, 50.0), valid=False, inner=(10, 20, 210, 120))
+    fake = _Imgui(
+        mouse=(-3.4e38, -3.4e38), scroll=(50.0, 50.0), valid=False, inner=(10, 20, 210, 120)
+    )
     assert scroll_toward(fake) is False and fake.sets == []
     assert scrolled_this_frame(fake) is False
     assert clamp_to_window(fake, -3.4e38, -3.4e38) == (-3.4e38, -3.4e38)

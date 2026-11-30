@@ -2995,7 +2995,9 @@ class TypesetDiffView(DiffRows):
         # A mouse position ImGui calls invalid (-FLT_MAX: the mouse left the window with
         # the button down) is not a place: the selection stays and nothing scrolls.
         valid = bool(imgui.is_mouse_pos_valid())
-        pos = self._pointed(imgui, sheet, panes, ox, oy, self._side, drag=True)[0] if valid else None
+        pos = (
+            self._pointed(imgui, sheet, panes, ox, oy, self._side, drag=True)[0] if valid else None
+        )
         if pos is not None:
             under = self._extent(pos, self._granularity)
             self._select(min(self._anchor[0], under[0]), max(self._anchor[1], under[1]), self._side)

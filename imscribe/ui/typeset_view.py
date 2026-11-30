@@ -117,8 +117,9 @@ differ; with another style table, a new document.
 While a drag the view owns is held (a press on the view, and not yet the
 release) and the mouse is above or below the visible part of the window the
 view is drawn in, the view scrolls that window toward the mouse on every
-frame, and the selection follows to the text that comes into view. The
-speed grows with the distance past the edge, is bounded, and is in pixels per
+frame, and the selection follows to the text that comes into view (it is
+clamped to the visible part of the window, so it grows no faster than the text
+arrives). The speed grows with the distance past the edge, is bounded, and is in pixels per
 second (`io.delta_time`): `imscribe.ui.autoscroll` has the rule, which
 `TypesetDiffView` shares. A window that scrolls sideways is followed
 sideways the same way.
@@ -129,8 +130,10 @@ drag: the press, the hold and the release are the view's (its own
 `invisible_button` for the length of a drag, and a `hit_test` of its own each
 frame). So the view calls `set_scroll_y` / `set_scroll_x` on the window it is
 drawn in, as `scroll_to` already does. A host that scrolls the pane itself
-passes `autoscroll=False` (an attribute of that name too), and then nothing is
-scrolled by a drag; the selection still reaches the text under the mouse.
+passes `autoscroll=False` (an attribute of that name too), and then no drag
+scrolls its window; the selection still reaches the text under the mouse (it is
+not clamped to what is in view, as it is while the view scrolls). A diff hosted
+in the document takes the flag with it.
 Nothing scrolls without a drag the view owns, and a release ends it.
 `TypesetStreamView` does not follow its tail on a frame a drag scrolled the
 pane, so a drag upward from the bottom leaves it.

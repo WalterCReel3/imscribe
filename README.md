@@ -390,15 +390,24 @@ to the text that comes into view. Without a drag the view owns (a press that
 began outside it, another view's drag, a button that is up) nothing scrolls,
 and a view that is not being dragged draws and selects as it did.
 `docs/decisions.md`, "Drag past the edge scrolls the pane", has the reasons.
-Checked by hand in a headless Dear ImGui context only (the builder's scripts,
-not kept); **no pointer has been moved on a screen, and the constants below
-were chosen by feel.** `scripts/mouse_probe.py` does not exercise it: its
-"drag past the bottom" gesture turns `autoscroll` off, because it asserts the
-text under the pointer at release and a scroll moves that text.
+`tests/test_drag_autoscroll.py` drives it over real ImGui frames with the mouse
+queued as input events (no window; it needs the library, as `make test
+TYPESET=1` has it): a drag past each edge of the three views, the selection
+reaching the text that comes into view, scrolling stopping on release and when
+the mouse comes back inside, nothing scrolling without a drag the view owns,
+the speed against distance, the ceiling and the frame rate (30, 60 and 144 Hz),
+a diff in a followed stream, `autoscroll=False` on a document with a diff in
+it, a step under a pixel a frame, and a mouse position ImGui calls invalid.
+**Not run: a real window or pointer (nothing moved a mouse on a screen), a
+touch pad's or a wheel's scroll events, and `TypesetView`'s horizontal scroll
+(`code_overflow="grow"`). The constants below were chosen by feel and the
+tests hold their shape, not their values.** `scripts/mouse_probe.py` does not
+exercise it: its "drag past the bottom" gesture turns `autoscroll` off, because
+it asserts the text under the pointer at release and a scroll moves that text.
 
 | to | names |
 |---|---|
-| leave the scroll to the host | `TypesetView(autoscroll=False)`, `TypesetStreamView(autoscroll=False)`, or the attribute `autoscroll` on those and on `TypesetDiffView` (which has no constructor argument for it). **The view owns the scroll by default**: the host's child cannot see the drag, so the view calls `set_scroll_y` / `set_scroll_x` on the window it is drawn in. A host that keeps its own scroll position, or has a scroll-area component of its own, passes `False`; the selection still extends to the text under the mouse, which is as it was before |
+| leave the scroll to the host | `TypesetView(autoscroll=False)`, `TypesetStreamView(autoscroll=False)`, or the attribute `autoscroll` on those and on `TypesetDiffView` (which has no constructor argument for it). **The view owns the scroll by default**: the host's child cannot see the drag, so the view calls `set_scroll_y` / `set_scroll_x` on the window it is drawn in. A host that keeps its own scroll position, or has a scroll-area component of its own, passes `False`; the selection then extends to the text under the mouse, which is as it was before. A diff drawn inside a document (`TypesetDiffFences`) takes its document's `autoscroll`, on every frame. `TypesetDiffView`'s own scroll of its code sideways is not the host's and `False` does not switch it off |
 | know how fast it scrolls | `imscribe.ui.autoscroll.edge_scroll(mouse, low, high, delta_time)`: pixels this frame, signed. The speed is `BASE_SPEED + GAIN * distance` px/s (120 + 10 per pixel past the edge), at most `MAX_SPEED` (1500 px/s), times `io.delta_time` clamped to `MAX_FRAME_S` (0.1 s), so a drag scrolls the same at 30 Hz and 240 Hz and one stalled frame does not throw the pane across a document. About 320 px/s for a mouse one 20 px line outside. A mouse that stays outside scrolls every frame |
 | know what counts as the edge | `window_edges`: the current window's inner rectangle (no title bar, menu bar or scroll bars), not the view's own rectangle and not the draw list's clip rectangle. A child itself clipped by its parent window is not handled: the child's own rectangle is used |
 
@@ -408,10 +417,18 @@ does the same and, on a frame a drag scrolled, does not follow its tail, or a
 reader dragging upward would be pinned to the bottom. `TypesetDiffView` scrolls
 its code sideways with the same rule as the others (it was a fixed step of two
 cells a frame at any distance, and scrolled on the frame the button came up; it
-no longer does either) and now scrolls the host's window vertically too. The
-selection is not clamped to the visible edge: the text under the mouse is
-selected, one frame behind the scroll. Horizontal scrolling of `TypesetView`'s
-window (`code_overflow="grow"`) uses the same helper and was **not** tried.
+no longer does either) and now scrolls the host's window vertically too (a
+diff in a document goes on scrolling that window to the end of its range past
+the diff's last row; the selection stays at that row). While a view scrolls, the
+selection is **clamped to the visible part of the window**: it grows to the
+text that has come into view and not to the text that is out of sight under the
+mouse, as in a desktop text view. A view with `autoscroll=False` scrolls
+nothing and does not clamp. The scroll is set in whole pixels, as ImGui rounds
+it, with what a frame leaves under a pixel carried to the next (`ImGui` 1.89.9
+and later; tried on 1.92.9), and a mouse position ImGui calls invalid (the
+mouse left the window with the button down) neither scrolls nor moves the
+selection. Horizontal scrolling of `TypesetView`'s window
+(`code_overflow="grow"`) uses the same helper and was **not** tried.
 
 **A host that holds the before and after text must build its diff from them**
 (`from_texts`, `from_edits`) and not from a unified string of its own making:

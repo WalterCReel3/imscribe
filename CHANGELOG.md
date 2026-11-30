@@ -18,15 +18,22 @@ No version has been chosen for these, and none has been released.
   `120 + 10 * distance` px/s past the edge (distance in pixels), at most
   1500 px/s, times `io.delta_time` (clamped to 0.1 s), so it does not depend
   on the frame rate. A mouse held still outside the edge keeps scrolling. A
-  window that scrolls sideways does the same left and right.
+  window that scrolls sideways does the same left and right. While it scrolls
+  the selection is clamped to the visible part of the window, so it grows only
+  to text that has come into view. The scroll is in whole pixels, ImGui
+  rounding what it is given, with the fraction under a pixel carried to the
+  next frame; an invalid mouse position (the mouse left the window with the
+  button down) neither scrolls nor moves the selection.
 - The view owns this scroll, on the window it is drawn in, because the host
   cannot see the drag. `autoscroll=False` hands it back to the host:
   `TypesetView(autoscroll=)` and `TypesetStreamView(autoscroll=)` as
   constructor arguments, and an `autoscroll` attribute on both and on
-  `TypesetDiffView`. With it off nothing scrolls and the selection still
-  extends to the text under the mouse.
-- `imscribe.ui.autoscroll`: `edge_scroll`, `window_edges`, `scroll_toward`, and
-  the constants `BASE_SPEED`, `GAIN`, `MAX_SPEED`, `MAX_FRAME_S`.
+  `TypesetDiffView`. With it off the window is not scrolled and the selection
+  still extends to the text under the mouse (it is not clamped). A diff drawn
+  inside a document takes the document's `autoscroll`. `TypesetDiffView`'s
+  own scroll of its code sideways does not depend on it.
+- `imscribe.ui.autoscroll`: `edge_scroll`, `window_edges`, `scroll_toward`,
+  `clamp_to_window`, `scrolled_this_frame`, and the constants `BASE_SPEED`, `GAIN`, `MAX_SPEED`, `MAX_FRAME_S`.
 
 ### Changed
 
@@ -35,12 +42,20 @@ No version has been chosen for these, and none has been released.
   distance), and no longer scrolls on the frame the button is released. A drag
   past the top or bottom now scrolls the host's window, which it did not.
 - `TypesetStreamView` does not follow the tail of the stream on a frame a drag
-  scrolled the window.
+  scrolled the window, whether the drag was the stream's own or that of a diff
+  drawn in it.
 
 ### Not verified
 
-- Only a headless Dear ImGui context has been driven; no pointer has been
-  moved on a screen. The speed constants were chosen by feel.
+- `tests/test_drag_autoscroll.py` drives real ImGui frames with queued input
+  events (no window; it needs the library) for the three views, the diff in a
+  followed stream, `autoscroll=False`, sub-pixel steps and an invalid mouse
+  position. Not run: a real window or pointer, wheel or touch-pad events,
+  and `TypesetView`'s horizontal scroll (`code_overflow="grow"`). The speed
+  constants were chosen by feel; the tests hold their shape (grows, is
+  bounded, is proportional to the frame time), not their values. Not
+  asserted: that the sideways selection in `TypesetDiffView` stops at the
+  visible column.
 - A child window itself clipped by its parent is not handled: the child's own
   rectangle is taken as the visible region.
 - `scripts/mouse_probe.py`'s "drag past the bottom" gesture sets

@@ -11,7 +11,8 @@ over is the one the view is drawn in. So each view that selects calls
 window it is drawn in is moved with `set_scroll_x` / `set_scroll_y`. A host
 that scrolls the pane itself (a scroll position it keeps, a scroll area of
 a library of its own) passes `autoscroll=False` to the view, or sets the
-attribute of that name, and no view then scrolls anything; the selection is
+attribute of that name, and no view then scrolls its window (a
+`TypesetDiffView` still scrolls its own code sideways); the selection is
 still extended to what the mouse is over.
 
 Nothing scrolls without a drag the view owns: a press that began outside the
