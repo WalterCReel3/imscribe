@@ -662,7 +662,7 @@ from imscribe.typeset_markdown import (
     parse_markdown,
     text_as_set,
 )
-from imscribe.ui.autoscroll import scroll_toward
+from imscribe.ui.autoscroll import clamp_to_window, scroll_toward
 from imscribe.ui.ownership import (
     MIN_WIDTH_PX,
     SELECTION_OWNERSHIP,
@@ -3502,16 +3502,26 @@ class TypesetView:
             self._dragging = True
             self._all_selected = False
             self._selection = None if self._anchor[0] == self._anchor[1] else self._anchor
+        elif self._dragging and not imgui.is_mouse_pos_valid():
+            # The mouse left the window with the button down (ImGui's -FLT_MAX): no
+            # place to extend to and none to scroll toward; the drag goes on when it is back.
+            if not down:
+                self._dragging = False
         elif self._dragging:
-            under = doc.select_range(local, local, self._granularity)
+            reach = local
+            if self.autoscroll:
+                # Only to what is in view: the pane follows the mouse, and the
+                # text it brings in is reached on the frames after.
+                x, y = clamp_to_window(imgui, mouse.x, mouse.y)
+                reach = (x - origin.x, y - origin.y)
+            under = doc.select_range(reach, reach, self._granularity)
             start = min(self._anchor[0], _position(under.start))
             end = max(self._anchor[1], _position(under.end))
             self._selection = None if start == end else (start, end)
             if not down:
                 self._dragging = False
             elif self.autoscroll:
-                # Past the window's edge the pane follows the mouse; the
-                # next frame hit-tests the mouse over what that brings in.
+                # Past the window's edge the pane follows the mouse.
                 self._autoscrolled = scroll_toward(imgui)
 
         if live and self.hand_cursor:

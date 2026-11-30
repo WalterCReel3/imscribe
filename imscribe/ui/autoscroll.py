@@ -27,12 +27,24 @@ The hold-still case needs nothing more: a mouse that stays outside the edge
 scrolls every frame, since the distance does not change.
 
 The selection is extended by the view's own drag code, which hit-tests the
-mouse, as it always did, against the document as drawn on that frame: the
-text under the mouse, which past the edge is text that is out of sight. The
-scroll set here lands on the next frame, so with the mouse held outside the
-selection follows the scroll one frame behind it, and the text it reaches
-comes into view. (The point is not clamped to the visible edge: that would
-change a drag in a window that cannot scroll.)
+mouse against the document as drawn on that frame, at the mouse CLAMPED to the
+visible part of the window (`clamp_to_window`): so it grows only to text that
+has come into view, as in a desktop text view, and the scroll set here lands
+on the next frame and brings the next lines to the edge. A view with
+`autoscroll=False` does not clamp: it hit-tests at the mouse, as it always did,
+because it scrolls nothing and a host that scrolls the pane itself may count on
+the selection reaching the text under the mouse.
+
+Three things keep the scroll honest. A scroll ImGui is asked for is ROUNDED
+to a whole pixel (ImGui 1.89.9 and later: `set_scroll_y(10.3)` lands as 10),
+so a step under half a pixel (a fast display, a mouse just outside) would be
+lost and one over it rounded up: `scroll_toward` sets whole pixels and carries
+the rest to the next frame, per window and axis. A drag that scrolled a window
+on this frame is marked (`scrolled_this_frame`), so a view that would send the
+same window somewhere else after it (`TypesetStreamView` following its tail)
+can see it, whichever view of the window scrolled. And an ImGui mouse position
+that is not valid (it is `-FLT_MAX`, which is finite) scrolls nothing and
+clamps nothing.
 """
 
 from __future__ import annotations
@@ -103,36 +115,109 @@ def window_edges(imgui: Any) -> tuple[float, float, float, float]:
     return (float(pos.x), float(pos.y), float(pos.x + size.x), float(pos.y + size.y))
 
 
+# Which windows a drag scrolled on which frame, and what each (window, axis) has
+# left under a pixel from the frame before. Module state, because the views that
+# read it do not know of each other; keyed by frame so that nothing outlives a
+# frame it was not made on.
+_marked: tuple[int, set[int]] = (-1, set())
+_carry: dict[tuple[int, int], tuple[int, float]] = {}
+
+
+def _window_id(imgui: Any) -> int:
+    window = getattr(getattr(imgui, "internal", None), "get_current_window", None)
+    return int(getattr(window(), "id_", 0)) if window is not None else 0
+
+
+def scrolled_this_frame(imgui: Any) -> bool:
+    """
+    Whether `scroll_toward` asked for a scroll of the current window on this frame.
+
+    For a view that would send the window somewhere else after one that
+    scrolled it (the last `set_scroll_y` of a frame wins): `TypesetStreamView`
+    following its tail, with a hosted diff of the same window dragged past its
+    edge.
+    """
+    frame, windows = _marked
+    return frame == int(imgui.get_frame_count()) and _window_id(imgui) in windows
+
+
+def _mark(imgui: Any) -> None:
+    global _marked
+    frame = int(imgui.get_frame_count())
+    if _marked[0] != frame:
+        _marked = (frame, set())
+    _marked[1].add(_window_id(imgui))
+
+
+def clamp_to_window(imgui: Any, x: float, y: float) -> tuple[float, float]:
+    """
+    The point `(x, y)` (screen pixels) taken into the visible part of the current window.
+
+    What a drag past the edge hit-tests at, so the selection reaches the text
+    in view and no further (see the module's text). A mouse position ImGui
+    calls invalid is returned as it is.
+    """
+    if not imgui.is_mouse_pos_valid():
+        return (x, y)
+    left, top, right, bottom = window_edges(imgui)
+    # The inner rectangle's far edges are outside it: a pixel in.
+    return (min(max(x, left), max(left, right - 1.0)), min(max(y, top), max(top, bottom - 1.0)))
+
+
+def _along(
+    imgui: Any, axis: int, mouse: float, low: float, high: float, dt: float, now: float, most: float
+) -> bool:
+    """One axis of `scroll_toward`: whole pixels now, the rest carried; whether it is scrolling."""
+    frame = int(imgui.get_frame_count())
+    key = (_window_id(imgui), axis)
+    step = edge_scroll(mouse, low, high, dt)
+    # At the end of the range in the mouse's direction there is nothing to do.
+    if not step or (step > 0.0 and now >= most) or (step < 0.0 and now <= 0.0):
+        _carry.pop(key, None)
+        return False
+    seen, held = _carry.get(key, (-2, 0.0))
+    # Only what the frame just before left, and only toward the same side.
+    want = step + (held if seen == frame - 1 and held * step > 0.0 else 0.0)
+    whole = float(int(want))  # toward zero
+    target = min(max(now + whole, 0.0), most)
+    _carry[key] = (frame, want - whole if target == now + whole else 0.0)
+    if target != now:
+        (imgui.set_scroll_x if axis == 0 else imgui.set_scroll_y)(target)
+    return True
+
+
 def scroll_toward(imgui: Any, *, horizontal: bool = True, vertical: bool = True) -> bool:
     """
-    Scroll the current window toward a mouse past its edge; whether a scroll was asked for.
+    Scroll the current window toward a mouse past its edge; whether it is scrolling.
 
     Call once a frame, from a view's drag handler, while a drag the view
     owns is held. Reads `io.delta_time`; sets the scroll with
-    `set_scroll_x` / `set_scroll_y` (which land on the next frame), clamped
-    to `[0, get_scroll_max_*]`, and only when the clamped target differs
-    from where the window is. True when a scroll was asked for on either
-    axis. `horizontal=False` or `vertical=False` leave an axis alone: a view
-    that scrolls its own code sideways, say.
+    `set_scroll_x` / `set_scroll_y` (which land on the next frame), in whole
+    pixels (ImGui rounds what it is given; the rest of a step is carried to
+    the next frame), clamped to `[0, get_scroll_max_*]`. True when the mouse
+    is past an edge the window can still scroll toward on either axis,
+    including a frame whose share is under a pixel and so sets nothing yet;
+    False otherwise, and for a mouse position ImGui calls invalid. A True is
+    marked: `scrolled_this_frame`. `horizontal=False` or `vertical=False`
+    leave an axis alone: a view that scrolls its own code sideways, say.
     """
+    if not imgui.is_mouse_pos_valid():
+        return False
     mouse = imgui.get_mouse_pos()
     left, top, right, bottom = window_edges(imgui)
     dt = float(imgui.get_io().delta_time)
     moved = False
     if vertical:
-        step = edge_scroll(float(mouse.y), top, bottom, dt)
-        if step:
-            now, most = float(imgui.get_scroll_y()), float(imgui.get_scroll_max_y())
-            target = min(max(now + step, 0.0), most)
-            if target != now:
-                imgui.set_scroll_y(target)
-                moved = True
+        moved = _along(
+            imgui, 1, float(mouse.y), top, bottom, dt,
+            float(imgui.get_scroll_y()), float(imgui.get_scroll_max_y()),
+        )  # fmt: skip
     if horizontal:
-        step = edge_scroll(float(mouse.x), left, right, dt)
-        if step:
-            now, most = float(imgui.get_scroll_x()), float(imgui.get_scroll_max_x())
-            target = min(max(now + step, 0.0), most)
-            if target != now:
-                imgui.set_scroll_x(target)
-                moved = True
+        sideways = _along(
+            imgui, 0, float(mouse.x), left, right, dt,
+            float(imgui.get_scroll_x()), float(imgui.get_scroll_max_x()),
+        )  # fmt: skip
+        moved = moved or sideways
+    if moved:
+        _mark(imgui)
     return moved

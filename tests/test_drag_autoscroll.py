@@ -44,11 +44,14 @@ from typing import Any
 import pytest
 
 from imscribe import typesetter
+from imscribe.ui import autoscroll
 from imscribe.ui.autoscroll import (
     MAX_FRAME_S,
     MAX_SPEED,
+    clamp_to_window,
     edge_scroll,
     scroll_toward,
+    scrolled_this_frame,
     window_edges,
 )
 
@@ -144,6 +147,14 @@ def test_a_mouse_that_is_not_a_number_scrolls_nothing(mouse: float) -> None:
     assert edge_scroll(mouse, 0.0, 100.0, 1.0 / 60.0) == 0.0
 
 
+@pytest.fixture(autouse=True)
+def _fresh_scroll_state() -> None:
+    # The carry and the marks are module state keyed by frame and window: a fake's frame 0 must
+    # not meet the last test's.
+    autoscroll._carry.clear()
+    autoscroll._marked = (-1, set())
+
+
 class _Vec:
     def __init__(self, x: float, y: float) -> None:
         self.x, self.y = x, y
@@ -162,14 +173,34 @@ class _Imgui:
         most: tuple[float, float] = (500.0, 500.0),
         dt: float = 1.0 / 60.0,
         inner: tuple[float, float, float, float] | None = None,
+        valid: bool = True,
+        window_id: int = 7,
     ) -> None:
         self.mouse, self.pos, self.size, self.scroll, self.most = mouse, pos, size, scroll, most
         self.dt = dt
+        self.valid = valid
+        self.frame = 100
         self.sets: list[tuple[str, float]] = []
         if inner is not None:
             rect = SimpleNamespace(min=_Vec(inner[0], inner[1]), max=_Vec(inner[2], inner[3]))
-            window = SimpleNamespace(inner_rect=rect)
+            window = SimpleNamespace(inner_rect=rect, id_=window_id)
             self.internal = SimpleNamespace(get_current_window=lambda: window)
+
+    def is_mouse_pos_valid(self) -> bool:
+        return self.valid
+
+    def get_frame_count(self) -> int:
+        return self.frame
+
+    def next_frame(self) -> None:
+        """What ImGui does between frames: a scroll asked for lands, rounded to a whole pixel."""
+        for axis, value in self.sets:
+            at = 0 if axis == "x" else 1
+            now = list(self.scroll)
+            now[at] = float(math.floor(value + 0.5))
+            self.scroll = (now[0], now[1])
+        self.sets.clear()
+        self.frame += 1
 
     def get_mouse_pos(self) -> _Vec:
         return _Vec(*self.mouse)
@@ -267,12 +298,158 @@ def test_scroll_toward_leaves_an_axis_alone_when_asked() -> None:
 
 def test_scroll_toward_reads_the_frame_time_from_the_io() -> None:
     slow = _Imgui(mouse=(50.0, 150.0), dt=1.0 / 30.0)
-    fast = _Imgui(mouse=(50.0, 150.0), dt=1.0 / 120.0)
     scroll_toward(slow)
-    scroll_toward(fast)
-    assert slow.sets[0][1] == pytest.approx(4.0 * fast.sets[0][1])
+    assert slow.sets == [("y", 14.0)]  # 420 px/s for 1/30 s
+    # Four frames at 120 Hz are the same time: 3.5 px each, carried, so 14 in all.
+    fast = _Imgui(mouse=(50.0, 150.0), dt=1.0 / 120.0)
+    for _ in range(4):
+        scroll_toward(fast)
+        fast.next_frame()
+    assert fast.scroll[1] == 14.0
     still = _Imgui(mouse=(50.0, 150.0), dt=0.0)
     assert scroll_toward(still) is False and still.sets == []
+
+
+def _held(fake: _Imgui, frames: int) -> list[float]:
+    """The scroll after each of `frames` frames of a mouse held outside, as ImGui lands them."""
+    got = []
+    for _ in range(frames):
+        scroll_toward(fake)
+        fake.next_frame()
+        got.append(fake.scroll[1])
+    return got
+
+
+def test_a_step_under_half_a_pixel_is_carried_and_not_lost() -> None:
+    # ImGui >= 1.89.9 rounds `set_scroll_y`: 10.3 lands as 10. A mouse just past the edge on a
+    # 1000 Hz display asks for 0.13 px a frame; without a carry it would never move.
+    # (Checked against the installed ImGui in `test_imgui_rounds_a_scroll_to_a_whole_pixel`.)
+    fake = _Imgui(mouse=(50.0, 120.5), dt=0.001)
+    per_frame = edge_scroll(120.5, 20.0, 120.0, 0.001)
+    assert per_frame < 0.5
+    got = _held(fake, 200)
+    assert got[-1] == pytest.approx(200 * per_frame, abs=1.0)
+    assert got == sorted(got) and got[-1] > 20.0
+    assert all(value == int(value) for value in got)
+
+
+def test_a_step_over_half_a_pixel_is_not_rounded_up_each_frame() -> None:
+    # 0.7 px a frame: ImGui would round every frame's 0.7 to 1 (43 % too fast).
+    per_frame = edge_scroll(170.0, 20.0, 120.0, 1.0 / 1000.0)
+    assert 0.5 < per_frame < 1.0
+    got = _held(_Imgui(mouse=(50.0, 170.0), dt=1.0 / 1000.0), 100)
+    assert got[-1] == pytest.approx(100 * per_frame, abs=1.0)
+
+
+def test_the_carry_is_dropped_when_the_mouse_comes_back_inside_or_the_drag_stops() -> None:
+    fake = _Imgui(mouse=(50.0, 120.5), dt=0.001)
+    _held(fake, 3)  # 0.39 px carried
+    fake.mouse = (50.0, 60.0)
+    assert scroll_toward(fake) is False
+    fake.next_frame()
+    fake.mouse = (50.0, 120.5)
+    before = fake.scroll[1]
+    scroll_toward(fake)
+    # One frame's share again, not the old carry and this one: still under a pixel.
+    assert fake.sets == [] and fake.scroll[1] == before
+    # A drag that stops (no call for a frame) and one that starts a frame later: nothing carried.
+    fake.next_frame()
+    fake.next_frame()
+    scroll_toward(fake)
+    assert fake.sets == []
+
+
+def test_the_carry_goes_with_the_direction_and_the_window() -> None:
+    fake = _Imgui(mouse=(50.0, 120.5), dt=0.001, scroll=(0.0, 100.0), inner=(10, 20, 210, 120))
+    _held(fake, 3)
+    fake.mouse = (50.0, 19.5)  # now past the other edge: a carry downward is not carried upward
+    scroll_toward(fake)
+    assert fake.sets == []
+    other = _Imgui(mouse=(50.0, 120.5), dt=0.001, inner=(10, 20, 210, 120), window_id=8)
+    other.frame = fake.frame
+    scroll_toward(other)
+    assert other.sets == []  # window 8 has nothing carried from window 7
+
+
+def test_a_scroll_is_marked_for_the_window_and_the_frame_it_was_asked_on() -> None:
+    fake = _Imgui(mouse=(50.0, 150.0), inner=(10, 20, 210, 120))
+    assert scrolled_this_frame(fake) is False
+    assert scroll_toward(fake) is True
+    assert scrolled_this_frame(fake) is True
+    other = _Imgui(inner=(10, 20, 210, 120), window_id=8)
+    other.frame = fake.frame
+    assert scrolled_this_frame(other) is False  # another window, the same frame
+    fake.next_frame()
+    assert scrolled_this_frame(fake) is False  # the next frame
+
+
+def test_a_mouse_inside_or_a_scroll_at_the_end_is_not_marked() -> None:
+    inside = _Imgui(mouse=(50.0, 60.0), inner=(10, 20, 210, 120))
+    assert scroll_toward(inside) is False and scrolled_this_frame(inside) is False
+    at_end = _Imgui(mouse=(50.0, 900.0), scroll=(0.0, 500.0), inner=(10, 20, 210, 120))
+    assert scroll_toward(at_end) is False and scrolled_this_frame(at_end) is False
+
+
+def test_a_sub_pixel_share_still_counts_as_scrolling_for_the_mark() -> None:
+    # Nothing is set this frame, but the pane is scrolling: a stream view must not pin it to the
+    # end of the document on the frames that carry.
+    fake = _Imgui(mouse=(50.0, 120.5), dt=0.001, inner=(10, 20, 210, 120))
+    assert scroll_toward(fake) is True and fake.sets == []
+    assert scrolled_this_frame(fake) is True
+
+
+def test_an_invalid_mouse_position_scrolls_nothing_and_clamps_nothing() -> None:
+    # ImGui's "no mouse" is -FLT_MAX: finite, and far above every pane.
+    fake = _Imgui(mouse=(-3.4e38, -3.4e38), scroll=(50.0, 50.0), valid=False, inner=(10, 20, 210, 120))
+    assert scroll_toward(fake) is False and fake.sets == []
+    assert scrolled_this_frame(fake) is False
+    assert clamp_to_window(fake, -3.4e38, -3.4e38) == (-3.4e38, -3.4e38)
+    # The same numbers with a valid flag would have scrolled to the top: the guard is what stops it.
+    fake.valid = True
+    assert scroll_toward(fake) is True and fake.sets
+
+
+def test_the_point_is_clamped_into_the_visible_part_of_the_window() -> None:
+    fake = _Imgui(inner=(10.0, 20.0, 210.0, 120.0))
+    assert clamp_to_window(fake, 50.0, 60.0) == (50.0, 60.0)
+    assert clamp_to_window(fake, 500.0, 900.0) == (209.0, 119.0)  # the far edges are outside
+    assert clamp_to_window(fake, -5.0, -90.0) == (10.0, 20.0)
+    assert clamp_to_window(fake, 10.0, 20.0) == (10.0, 20.0)
+
+
+def test_imgui_rounds_a_scroll_to_a_whole_pixel() -> None:
+    # What the carry is for, on the installed ImGui rather than on this file's say-so.
+    from imgui_bundle import imgui
+
+    imgui.create_context()
+    try:
+        io = imgui.get_io()
+        io.display_size = imgui.ImVec2(800.0, 600.0)
+        io.delta_time = 1.0 / 60.0
+        io.backend_flags |= imgui.BackendFlags_.renderer_has_textures.value
+
+        def frame(ask: float | None = None) -> float:
+            imgui.new_frame()
+            imgui.set_next_window_pos(imgui.ImVec2(0.0, 0.0))
+            imgui.set_next_window_size(imgui.ImVec2(300.0, 200.0))
+            imgui.begin("rounding")
+            if ask is not None:
+                imgui.set_scroll_y(ask)
+            seen = float(imgui.get_scroll_y())
+            for _ in range(100):
+                imgui.text("x")
+            imgui.end()
+            imgui.render()
+            return seen
+
+        for _ in range(3):
+            frame()
+        frame(10.3)
+        assert frame() == 10.0
+        frame(20.7)
+        assert frame() == 21.0
+    finally:
+        imgui.destroy_context()
 
 
 # ---------------------------------------------------------------------------
@@ -289,6 +466,7 @@ from imscribe.diff import Diff
 from imscribe.theme import Theme
 from imscribe.typeset_markdown import MarkdownStream
 from imscribe.ui.typeset_diff_view import TypesetDiffView
+from imscribe.ui.typeset_hosts import TypesetDiffFences
 from imscribe.ui.typeset_stream_view import TypesetStreamView
 from imscribe.ui.typeset_view import TypesetView
 
@@ -441,8 +619,14 @@ def vertical(kind, direction, **more):
         press, out = (x, g["bottom"] - 30.0), (x + 150.0, g["top"] - 40.0)
     edge = {"down": g["bottom"], "up": g["top"]}[direction]
     far = blocks_below(view, edge) if direction == "down" else blocks_above(view, edge)
+    def seen():
+        # The blocks with any of their height inside the pane on the frame just drawn.
+        shown = [n for n in range(len(view.texts))
+                 if view.block_rect(n)[3] > g["top"] and view.block_rect(n)[1] < g["bottom"]]
+        return {"text": len(view.selected_text()), "first_vis": min(shown), "last_vis": max(shown)}
+
     frames = run(scene, view, press=press, out=out, hold=14, inside=(x + 150.0, g["top"] + 200.0),
-                 record=lambda: {"text": len(view.selected_text())})
+                 record=seen)
     final = view.selected_text()
     scene.cool()
     return {"frames": frames, "far": far, "geometry": g, "selected": final}
@@ -478,6 +662,8 @@ report["rates"] = {
 report["rates_up"] = {
     str(fps): stepping(30.0, dt=1.0 / fps, frames=fps, direction="up") for fps in (30, 60, 144)
 }
+# 5 px past the edge at 1000 frames a second is 0.17 px a frame: ImGui rounds that to nothing.
+report["fast_small"] = stepping(5.0, dt=1.0 / 1000.0, frames=500)
 report["stream_distances"] = {str(d): stepping(d, kind="stream") for d in (20, 3000)}
 
 # ---- nothing scrolls without a drag the view owns --------------------------------------------
@@ -672,8 +858,14 @@ def diff_vertical(direction):
     visible = view.visible_rows
     edge_row = visible.stop - 1 if direction == "down" else visible.start
     info = view.row_info(edge_row)
+    def seen():
+        rows = view.visible_rows
+        first, last = view.row_info(rows.start), view.row_info(rows.stop - 1)
+        return {"first_vis": [first.file, first.hunk, first.left],
+                "last_vis": [last.file, last.hunk, last.left]}
+
     frames = run(scene, view, press=press, out=out, hold=14,
-                 inside=(x + 100.0, g["top"] + 200.0))
+                 inside=(x + 100.0, g["top"] + 200.0), record=seen)
     scene.cool()
     return {"frames": frames, "edge": [info.file, info.hunk, info.left], "kind": info.kind}
 
@@ -764,6 +956,99 @@ def selection_of_diff(view):
     return None if sel is None else json.loads(json.dumps(sel))
 
 report["diff-not-owned"] = diff_not_owned()
+
+# ---- review fixes: a hosted diff, an invalid mouse -------------------------------------------
+
+DIFF_LINES = []
+for n in range(60):
+    DIFF_LINES += ["-old %02d" % n, "+new %02d" % n] if n % 5 == 2 else [" same line %02d" % n]
+HOSTED = ("Intro.\n\n```diff\n--- a/x.py\n+++ b/x.py\n@@ -1,60 +1,60 @@\n"
+          + "\n".join(DIFF_LINES) + "\n```\n\nOutro.\n")
+
+def hosted_scene(kind, label, view_autoscroll=True, **more):
+    fences = TypesetDiffFences()
+    if kind == "stream":
+        stream = MarkdownStream(theme)
+        stream.append(HOSTED)
+        stream.close()
+        view = TypesetStreamView(stream, host_for=fences, autoscroll=view_autoscroll, **more)
+    else:
+        view = TypesetView(HOSTED, theme=theme, host_for=fences, autoscroll=view_autoscroll,
+                           **more)
+    scene = Scene(lambda: view.draw(), "hosted-" + label)
+    scene.settle(5)
+    (at,) = view.hosts
+    return view, view.hosted(at).view, scene
+
+def hosted_drag(kind, label, direction, view_autoscroll=True, **more):
+    view, diff, scene = hosted_scene(kind, label, view_autoscroll, **more)
+    if direction == "up":
+        scene.settle(4, scroll=3000.0)
+    g = scene.geometry
+    ox, _ = diff.origin
+    pane = panes_of(diff)[0]
+    x = ox + pane.code + 40.0
+    # A press ON a code row of the diff (not on the text around it, which is the document's):
+    # the first row below 20 px from the top, or the last one above 30 px from the bottom.
+    _, oy = diff.origin
+    ys = [(oy + diff.row_top(r) + diff.row_px / 2.0, r) for r in range(diff.row_count)
+          if diff.row_info(r).kind == "row"]
+    if direction == "down":
+        y = min(y for y, _ in ys if y >= g["top"] + 20.0)
+        press, out = (x, y), (x + 60.0, g["bottom"] + 50.0)
+    else:
+        y = max(y for y, _ in ys if y <= g["bottom"] - 30.0)
+        press, out = (x, y), (x + 60.0, g["top"] - 50.0)
+    rows = run(scene, diff, press=press, out=out, hold=16, away=2,
+               record=lambda: {"diff_text": len(diff.selected_text())})
+    final = {"scroll": rows[-1]["scroll"], "max": rows[-1]["max"]}
+    scene.cool()
+    return {"frames": rows, "final": final, "start": rows[0]["scroll"],
+            "diff_flag": diff.autoscroll}
+
+# A hosted diff dragged up in a stream view that follows its tail: the stream's own "stay at the
+# end" must not overwrite the diff's scroll.
+report["hosted-follow-up"] = hosted_drag("stream", "follow-up", "up", follow=True)
+report["hosted-follow-up-plain"] = hosted_drag("stream", "follow-up-plain", "up", follow=False)
+report["hosted-down"] = hosted_drag("typeset", "down", "down")
+# autoscroll=False on the document reaches the diff in it.
+report["hosted-off"] = hosted_drag("typeset", "off", "down", view_autoscroll=False)
+report["hosted-off-stream"] = hosted_drag("stream", "off-stream", "down", view_autoscroll=False,
+                                          follow=False)
+
+def hosted_toggled():
+    # The flag changed after the diff was made: the next frame's diff has it.
+    view, diff, scene = hosted_scene("typeset", "toggle", True)
+    first = diff.autoscroll
+    view.autoscroll = False
+    scene.settle(2)
+    return [first, diff.autoscroll]
+
+report["hosted-toggled"] = hosted_toggled()
+
+def invalid_mouse():
+    # A drag whose mouse position goes away (a mouse that left the window with the button down):
+    # ImGui's -FLT_MAX is finite and above every pane. The pane stays and the selection keeps.
+    view = text_view("typeset")
+    scene = pane_of(view, "invalid")
+    scene.settle(3)
+    scene.settle(3, scroll=3000.0)
+    g = scene.geometry
+    x = g["left"] + 40.0
+    mid = (x, (g["top"] + g["bottom"]) / 2.0)
+    scene.frame(mouse=mid)
+    scene.frame(button=True)
+    scene.frame(mouse=(x + 120.0, mid[1] + 30.0))
+    before = selection_of(view)
+    rows = [scene.frame(mouse=(-3.4028235e38, -3.4028235e38) if n == 0 else None)
+            for n in range(8)]
+    after = selection_of(view)
+    scene.frame(button=False)
+    scene.cool()
+    return {"scroll": [r["scroll"] for r in rows], "before": before, "after": after,
+            "start": 3000.0}
+
+report["invalid"] = invalid_mouse()
 
 report["module_at_end"] = typesetter.module() is not None
 print("REPORT " + json.dumps(report))
@@ -873,8 +1158,11 @@ def test_a_mouse_held_still_outside_keeps_scrolling_every_frame(
     assert len(scroll) >= 10
     steps = [abs(s) for s in _steps(scroll)]
     assert all(step > 0.0 for step in steps)
-    # And at one rate: the distance past the edge does not change.
-    assert max(steps) == pytest.approx(min(steps), rel=0.01)
+    # And at one rate: the distance past the edge does not change. Whole pixels are what ImGui
+    # lands, the fraction carried: a frame's step is the rate or a pixel over it, and over the
+    # run the mean is the rate.
+    assert max(steps) - min(steps) <= 1.0, steps
+    assert sum(steps) / len(steps) == pytest.approx(steps[len(steps) // 2], abs=1.0)
 
 
 @pytest.mark.parametrize("name", ["typeset-down", "typeset-up", "stream-down", "stream-up"])
@@ -918,6 +1206,37 @@ def test_the_selection_follows_the_mouse_back_inside(drawn: dict[str, Any], kind
     assert back[1] < out[1]
 
 
+def test_the_selection_grows_only_to_what_is_in_view_when_the_pane_follows_the_mouse(
+    drawn: dict[str, Any],
+) -> None:
+    # The mouse is 40 px below the pane (or above it), a line and a bit: unclamped, the first
+    # frame of the drag selected the text out of sight there. Clamped to the visible edge, the
+    # first frame ends in the last block in view and each frame after in what has come in.
+    for kind in ("typeset", "stream"):
+        down = drawn[f"{kind}-down"]
+        held = _phase(down["frames"], "out")
+        assert held[0]["selection"][1][0] < down["far"], (held[0]["selection"], down["far"])
+        # `block_rect` answers a frame behind the scroll that has just landed: what the
+        # selection reached on a frame is in view on the next (measured, not argued).
+        for now, later in zip(held, held[1:], strict=False):
+            assert now["selection"][1][0] <= later["last_vis"], (now, later)
+        up = drawn[f"{kind}-up"]
+        held = _phase(up["frames"], "out")
+        assert held[0]["selection"][0][0] > up["far"], (held[0]["selection"], up["far"])
+        for frame in held:
+            assert frame["selection"][0][0] >= frame["first_vis"], frame
+
+
+def test_the_diff_view_selects_only_to_the_rows_in_view_too(drawn: dict[str, Any]) -> None:
+    for name in ("diff-down", "diff-up"):
+        held = _phase(drawn[name]["frames"], "out")
+        for frame in held:
+            if name == "diff-down":
+                assert _position(frame["selection"], 1)[:3] <= tuple(frame["last_vis"]), frame
+            else:
+                assert _position(frame["selection"], 0)[:3] >= tuple(frame["first_vis"]), frame
+
+
 # ---- speed -----------------------------------------------------------------------------------
 
 
@@ -956,6 +1275,15 @@ def test_a_second_of_a_drag_scrolls_the_same_at_30_60_and_144_frames_a_second(
     assert totals["60"] > 100.0, totals
     assert totals["30"] == pytest.approx(totals["60"], rel=0.06), totals
     assert totals["144"] == pytest.approx(totals["60"], rel=0.06), totals
+
+
+def test_a_step_under_half_a_pixel_a_frame_still_scrolls_the_pane(drawn: dict[str, Any]) -> None:
+    # 5 px past the edge at 1000 frames a second asks for 0.17 px a frame, which ImGui rounds
+    # to nothing; carried from frame to frame it is 170 px a second, half a second here.
+    scroll = drawn["fast_small"]
+    moved = scroll[-1] - scroll[3]
+    assert moved == pytest.approx(0.5 * (120.0 + 10.0 * 5.0), abs=8.0), moved
+    assert _grows(scroll[5:][::10])
 
 
 def test_the_stream_view_scrolls_by_the_same_speed_rule(drawn: dict[str, Any]) -> None:
@@ -1181,5 +1509,59 @@ def test_the_diff_view_scrolls_nothing_without_a_drag_it_owns(drawn: dict[str, A
     assert set(map(tuple, got["hover"])) == {(0.0, 0.0)}
     assert set(map(tuple, got["outside"])) == {(0.0, 0.0)}
     assert got["outside_selection"] is None
-    # Switched off: neither axis moves.
-    assert set(map(tuple, got["opt_out"])) == {(0.0, 0.0)}
+    # Switched off: the window does not move up or down; the view's own code still scrolls
+    # sideways, as it did before there was a flag (the mouse is past the pane's right edge).
+    assert {y for y, _ in got["opt_out"]} == {0.0}
+    xs = [x for _, x in got["opt_out"]]
+    assert xs[-1] > 0.0 and xs == sorted(xs)
+
+
+# ---- a hosted diff in a document -------------------------------------------------------------
+
+
+def test_a_hosted_diff_dragged_up_in_a_followed_stream_is_not_pinned_back_to_the_end(
+    drawn: dict[str, Any],
+) -> None:
+    # The stream view follows its tail and sends the window to the end after it has drawn; the
+    # drag is the diff's, hosted in the stream's window, and the stream must let it scroll.
+    for name in ("hosted-follow-up", "hosted-follow-up-plain"):
+        got = drawn[name]
+        assert got["start"] == got["final"]["max"] > 500.0  # the pane began at the end
+        scroll = _drag_scroll(got["frames"])
+        assert _falls(scroll), (name, scroll)
+        assert got["final"]["scroll"] < got["final"]["max"] - 100.0
+        after = _scrolls(_phase(got["frames"], "after"))
+        assert len(set(after)) == 1  # released: it stays where the drag left it
+
+
+def test_a_hosted_diff_dragged_below_the_pane_scrolls_the_document(drawn: dict[str, Any]) -> None:
+    got = drawn["hosted-down"]
+    scroll = _drag_scroll(got["frames"])
+    assert scroll[0] > 0.0 and _grows(scroll), scroll
+    assert got["diff_flag"] is True
+
+
+@pytest.mark.parametrize("name", ["hosted-off", "hosted-off-stream"])
+def test_autoscroll_false_on_the_document_reaches_the_diffs_in_it(
+    drawn: dict[str, Any], name: str
+) -> None:
+    got = drawn[name]
+    assert got["diff_flag"] is False
+    assert len({frame["scroll"] for frame in got["frames"]}) == 1
+    # The selection still follows the mouse, as for a diff on its own with the flag off.
+    assert _phase(got["frames"], "out")[-1]["diff_text"] > 0
+
+
+def test_a_flag_changed_after_the_diff_was_made_reaches_it(drawn: dict[str, Any]) -> None:
+    assert drawn["hosted-toggled"] == [True, False]
+
+
+# ---- the mouse that is not anywhere ----------------------------------------------------------
+
+
+def test_a_drag_whose_mouse_position_is_invalid_neither_scrolls_nor_moves_the_selection(
+    drawn: dict[str, Any],
+) -> None:
+    got = drawn["invalid"]
+    assert set(got["scroll"]) == {got["start"]}
+    assert got["after"] == got["before"] and got["before"] is not None

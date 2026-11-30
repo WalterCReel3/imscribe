@@ -178,6 +178,7 @@ from imscribe.description import (
     StyleDescription,
 )
 from imscribe.markdown_rules import BlockSource
+from imscribe.ui.autoscroll import scrolled_this_frame
 from imscribe.ui.ownership import AT_BOTTOM_PX, FAR_PX
 from imscribe.ui.palette import Palette
 from imscribe.ui.typeset_view import HostFor, Range, TypesetUnavailable, TypesetView
@@ -609,9 +610,10 @@ class TypesetStreamView(TypesetView):
         at_bottom = imgui.get_scroll_y() >= imgui.get_scroll_max_y() - AT_BOTTOM_PX
         self._following = at_bottom or self._jump
         whole = super().draw(fonts=fonts, palette=palette, width_px=width_px)
-        if self._scrolled or self._autoscrolled:
+        if self._scrolled or self._autoscrolled or scrolled_this_frame(imgui):
             # Sent somewhere by `scroll_to` or by a drag past the edge on
-            # this frame: that must not be overwritten by a request for the end.
+            # this frame (this view's, or a hosted diff's in the same window):
+            # that must not be overwritten by a request for the end.
             self._following = False
         if self.follow and self._following:
             # The end of the pane, not of this view: a host may draw more
