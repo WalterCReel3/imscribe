@@ -301,6 +301,7 @@ class TypesetStreamView(TypesetView):
         host_for: HostFor | None = None,
         code_overflow: str = "wrap",
         fixed_line_height: bool = False,
+        autoscroll: bool = True,
     ) -> None:
         """
         `stream` is an `imscribe.typeset_markdown.MarkdownStream`: it is read
@@ -310,8 +311,9 @@ class TypesetStreamView(TypesetView):
         `MarkdownStream(..., reader=...)` reads with them, and the view is
         given none. `code_overflow` and `fixed_line_height` are
         `TypesetView`'s ("How it is set" in its module docstring), checked
-        here as there. Raises `TypesetUnavailable` when the library is not
-        in use.
+        here as there. `autoscroll` is `TypesetView`'s ("A drag past the
+        edge scrolls"); a frame a drag scrolls the pane is not followed to
+        the end. Raises `TypesetUnavailable` when the library is not in use.
         """
         super().__init__(
             None,
@@ -325,6 +327,7 @@ class TypesetStreamView(TypesetView):
             host_for=host_for,
             code_overflow=code_overflow,
             fixed_line_height=fixed_line_height,
+            autoscroll=autoscroll,
         )
         self.stream = stream
         self.follow = follow
@@ -606,9 +609,9 @@ class TypesetStreamView(TypesetView):
         at_bottom = imgui.get_scroll_y() >= imgui.get_scroll_max_y() - AT_BOTTOM_PX
         self._following = at_bottom or self._jump
         whole = super().draw(fonts=fonts, palette=palette, width_px=width_px)
-        if self._scrolled:
-            # Sent somewhere by `scroll_to` on this frame: that must not be
-            # overwritten by a request for the end.
+        if self._scrolled or self._autoscrolled:
+            # Sent somewhere by `scroll_to` or by a drag past the edge on
+            # this frame: that must not be overwritten by a request for the end.
             self._following = False
         if self.follow and self._following:
             # The end of the pane, not of this view: a host may draw more

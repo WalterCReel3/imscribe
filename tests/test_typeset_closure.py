@@ -262,6 +262,7 @@ EXPECTED = {
     "imscribe.ui": NOTHING,
     "imscribe.ui.palette": NOTHING,
     "imscribe.ui.ownership": NOTHING,
+    "imscribe.ui.autoscroll": NOTHING,
     "imscribe.primitives": NOTHING,
     "imscribe.theme": THEME,
     "imscribe.ui.pages": THEME,

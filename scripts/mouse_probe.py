@@ -711,12 +711,18 @@ def script_for_typeset(
         )
     release = beyond[0]
     stop = first_words_end(seen.text(release), 1)
+    # This gesture names the text under the pointer at the release, which a
+    # drag past the edge would scroll from under it on the way (the view's
+    # `autoscroll`, "A drag past the edge scrolls" in `typeset_view`); that
+    # scroll is not what is asked here, so it is off for these frames.
+    view.autoscroll = False
     yield from _play(
         seen.point(press, begin, 0.25),
         Button(True),
         seen.point(release, stop - 1, 0.75),
         Button(False),
     )
+    view.autoscroll = True
     wanted = ((press.block, press.start + begin), (release.block, release.start + stop))
     checks.append(Check("8 drag past the bottom of the window: range", wanted, view.selection))
     selected = view.selected_text()

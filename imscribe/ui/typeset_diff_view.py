@@ -343,6 +343,7 @@ from imscribe.diff import (
     has_invisible,
     tokenize,
 )
+from imscribe.ui.autoscroll import edge_scroll, scroll_toward
 from imscribe.ui.ownership import SELECTION_OWNERSHIP, clipboard_text
 from imscribe.ui.palette import DEFAULT_PALETTE, Palette
 from imscribe.ui.typeset_view import TypesetUnavailable, library_failed, raise_failed
@@ -1934,6 +1935,11 @@ class TypesetDiffView(DiffRows):
         self.height_cap = height_cap
         self.copy_as = copy_as
         self.hand_cursor = True
+        #: Whether a drag past the edge scrolls the window the view is drawn in
+        #: (`imscribe.ui.autoscroll`; the view owns the scroll, as `TypesetView`'s
+        #: "A drag past the edge scrolls" says), and its code sideways. False: neither.
+        self.autoscroll = True
+        self._scroll_fraction = 0.0
         #: Calls made to `syntax`, the lines handed over, and calls that raised.
         self.syntax_calls = 0
         self.syntax_lines = 0
@@ -2975,16 +2981,25 @@ class TypesetDiffView(DiffRows):
         if pos is not None:
             under = self._extent(pos, self._granularity)
             self._select(min(self._anchor[0], under[0]), max(self._anchor[1], under[1]), self._side)
-            # A drag past either edge of the code scrolls it.
-            pane = next(p for p in panes if p.side == self._side)
-            x = imgui.get_mouse_pos().x - ox
-            step = int(math.ceil(2 * cell))
-            if x > pane.x1:
-                self._scroll_x = min(self._max_scroll_x, self._scroll_x + step)
-            elif x < pane.code:
-                self._scroll_x = max(0, self._scroll_x - step)
         if not imgui.is_mouse_down(imgui.MouseButton_.left):
             self._dragging = False
+        elif self.autoscroll:
+            # A drag past either edge scrolls: the code sideways, at the
+            # pane's edges (the view's own scroll), and the window the view
+            # is drawn in up or down (`imscribe.ui.autoscroll`, one rule for
+            # both; the speed is in pixels a second, not a step a frame).
+            pane = next(p for p in panes if p.side == self._side)
+            x = imgui.get_mouse_pos().x - ox
+            step = edge_scroll(x, pane.code, pane.x1, float(imgui.get_io().delta_time))
+            # `_scroll_x` is whole pixels: what a frame leaves under one is
+            # carried to the next, and dropped when the mouse is back inside
+            # or the code is at its end.
+            want = self._scroll_fraction + step if step else 0.0
+            moved = int(want)  # toward zero
+            target = max(0, min(self._max_scroll_x, self._scroll_x + moved))
+            self._scroll_fraction = want - moved if target == self._scroll_x + moved else 0.0
+            self._scroll_x = target
+            scroll_toward(imgui, horizontal=False)
 
     def _copied(self) -> str:
         return self.selected_text() if self.copy_as is None else self.copy_as(self)

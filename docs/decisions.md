@@ -1710,6 +1710,27 @@ owner has been told and may reverse any. Written by R3-FINAL's builder.
 
 ---
 
+## Drag past the edge scrolls the pane (2026-11-30)
+
+The operator's reading panes (pptmstr's transcript, detail and brief) could
+not extend a drag-selection beyond what was on screen: `TypesetView` hit-tested
+the mouse each frame and never scrolled, while the diff view scrolled its code
+sideways and ImGui's own `InputText` scrolls. Written by the `impl` builder
+of branch `fix/drag-edge-autoscroll`; the operator may reverse any row.
+
+| decision | reason |
+|---|---|
+| **The view owns the scroll of the window it is drawn in, not the host.** While `_dragging` (a drag the view owns) and the mouse is above or below the window's inner rectangle (and, for a window that scrolls sideways, left or right of it), the view calls `set_scroll_y` / `set_scroll_x` on the current window | the host owns the child but cannot see the drag: the press, the hold and the release are the view's own (its `invisible_button` for the length of a drag, its own `hit_test`). A host would have to ask "is a drag active" every frame and then do what only the view knows how to |
+| **`autoscroll=True` is a constructor argument of `TypesetView` and `TypesetStreamView`, and an attribute of that name on both and on `TypesetDiffView`;** False scrolls nothing and leaves the selection extending to the text under the mouse as before | a host that manages scroll itself (a scroll position it keeps, a shared scroll-area component) must be able to say so |
+| **One pure rule in `imscribe/ui/autoscroll.py`** (`edge_scroll`: distance past the edge to pixels this frame; `window_edges`; `scroll_toward`): `120 + 10 * distance` px/s, at most `1500` px/s, times `delta_time` clamped to 0.1 s | the speed grows with the distance and is bounded; px/s times `io.delta_time` makes it frame-rate independent; the clamp keeps one stalled frame from throwing the pane across a document. The constants are module-level and were chosen by feel (a line, 20 px, outside is about 320 px/s), not measured against a pointer |
+| **The visible region is the current window's `inner_rect`** (no title bar, menu bar or scroll bars), not the view's rectangle or the draw list's clip rectangle | the view is taller than the pane it is clipped to; a clip rectangle narrowed by a table cell or a `push_clip_rect` of the host would make a drag past the cell scroll the window. Not handled: a child itself clipped by its parent window (the child's own rectangle is used) |
+| **The mouse is not clamped to the visible edge when the selection is extended**: the text under the mouse, as before, one frame behind the scroll | clamping would change a drag in a window that cannot scroll; the selection reaches the text in view within a frame of it arriving |
+| **`TypesetStreamView` does not follow its tail on a frame a drag scrolled the pane** | `set_scroll_y(FAR_PX)` is sent after the view's own draw and would win, pinning a reader at the bottom who is dragging upward |
+| **`TypesetDiffView`: the horizontal scroll of its code uses the same rule** (the edges are the pane's code area, not the window; whole pixels, the fraction under a pixel carried to the next frame), and the vertical one is new: it scrolls the host's window by `scroll_toward(..., horizontal=False)` | the old rule was a step of two cells a frame whatever the distance and whatever the frame rate; no test pinned it. The drag no longer scrolls on the frame the button comes up |
+| **A drag in `TypesetView` over a hosted widget, a press outside the view, or another view's drag scrolls nothing** | scrolling needs `_dragging`, which only a press this view saw sets |
+
+---
+
 ## Correcting the brief
 
 The research brief asked for "the 4/5 and 1/5 x-height clamps" in

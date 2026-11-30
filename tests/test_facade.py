@@ -555,7 +555,8 @@ def test_the_typeset_layers_names_are_reached_without_the_reference_core() -> No
     The whole of what a host of the typeset layer can take from the facade,
     in one statement, and then a theme built: what is in `sys.modules` of
     imscribe is the thirteen homes, the two packages, the selection counter
-    the views share (`imscribe.ui.ownership`), and nothing else. No
+    the views share (`imscribe.ui.ownership`), the drag-edge scroll rule they
+    share (`imscribe.ui.autoscroll`), and nothing else. No
     `imscribe.units`, no `imscribe.fontmetrics` (the floor until
     `imscribe.primitives` existed), no node, no packer.
 
@@ -570,7 +571,13 @@ def test_the_typeset_layers_names_are_reached_without_the_reference_core() -> No
         Theme.build()
         print(sorted(name for name in sys.modules if name.split(".")[0] == "imscribe"))
         """)
-    expected = {"imscribe", "imscribe.ui", "imscribe.ui.ownership", *TYPESET_LAYER}
+    expected = {
+        "imscribe",
+        "imscribe.ui",
+        "imscribe.ui.autoscroll",
+        "imscribe.ui.ownership",
+        *TYPESET_LAYER,
+    }
     assert lines == [str(sorted(expected))]
 
 
