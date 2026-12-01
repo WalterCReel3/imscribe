@@ -50,11 +50,19 @@ No version has been chosen for these, and none has been released.
 - `tests/test_drag_autoscroll.py` drives real ImGui frames with queued input
   events (no window; it needs the library) for the three views, the diff in a
   followed stream, `autoscroll=False`, sub-pixel steps and an invalid mouse
-  position. Not run: a real window or pointer, wheel or touch-pad events,
-  and `TypesetView`'s horizontal scroll (`code_overflow="grow"`). The speed
-  constants were chosen by feel; the tests hold their shape (grows, is
-  bounded, is proportional to the frame time), not their values. Not
-  asserted: that the sideways selection in `TypesetDiffView` stops at the
+  position. The tests hold the speed's shape (grows, is bounded, is
+  proportional to the frame time), not its values.
+- Hand-tested on 2026-11-30: the operator ran eight checks in the demo
+  (`make run`) with a real window and mouse and judged the feel right: the
+  speed just past the bottom edge and further out up to the ceiling, the top
+  edge, the selection held to the visible edge with Ctrl+C copying what was
+  highlighted, stopping on release and when the mouse comes back inside, no
+  scroll for a press outside the pane or a hover with the button up, the
+  diff tab's sideways drag, and a stream following its tail, dragged up. The
+  speed constants (120 / 10 / 1500) were left unchanged.
+- Not run: wheel or touch-pad events; `TypesetView`'s horizontal scroll
+  (`code_overflow="grow"`); a diff hosted with a `height_cap`. Not asserted
+  by any test: that the sideways selection in `TypesetDiffView` stops at the
   visible column.
 - A child window itself clipped by its parent is not handled: the child's own
   rectangle is taken as the visible region.

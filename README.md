@@ -398,10 +398,18 @@ the mouse comes back inside, nothing scrolling without a drag the view owns,
 the speed against distance, the ceiling and the frame rate (30, 60 and 144 Hz),
 a diff in a followed stream, `autoscroll=False` on a document with a diff in
 it, a step under a pixel a frame, and a mouse position ImGui calls invalid.
-**Not run: a real window or pointer (nothing moved a mouse on a screen), a
-touch pad's or a wheel's scroll events, and `TypesetView`'s horizontal scroll
-(`code_overflow="grow"`). The constants below were chosen by feel and the
-tests hold their shape, not their values.** `scripts/mouse_probe.py` does not
+**Hand-tested, as of 2026-11-30: the operator ran eight checks in the demo
+(`make run`) with a real window and mouse, and judged the feel right (the
+speed just past the bottom edge and further out up to the ceiling, the top
+edge, the selection held to the visible edge with Ctrl+C copying what was
+highlighted, stopping on release and when the mouse comes back inside, no
+scroll for a press outside the pane or a hover with the button up, the diff
+tab's sideways drag, and a stream following its tail, dragged up). The
+constants were left as they are. The tests hold their shape, not their
+values. Not run: a touch pad's or a wheel's scroll events, `TypesetView`'s
+horizontal scroll (`code_overflow="grow"`), and a diff hosted with a
+`height_cap`; and no test asserts that the diff's sideways selection stops at
+the visible column.** `scripts/mouse_probe.py` does not
 exercise it: its "drag past the bottom" gesture turns `autoscroll` off, because
 it asserts the text under the pointer at release and a scroll moves that text.
 
