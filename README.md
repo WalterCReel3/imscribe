@@ -91,8 +91,8 @@ packager needs in one place.** pptmstr, the first host, asked for thirty-three
 things in all (P1 to P33); what was built for P21 to P33 since the paragraph
 above is in [`docs/status.md`](docs/status.md) section 0g, with who measured
 what. The pin moved twice that day, from imtypeset `c9f8902` to `03b5cd4` to
-its `v0.3.0` (commit `2fd705e`), each time after both gates. imscribe is now
-version `0.2.0.dev0` (`imscribe.__version__`), `make dist` is the recipe for a
+its `v0.3.0` (commit `2fd705e`), each time after both gates. imscribe was
+then version `0.2.0.dev0` (`imscribe.__version__`), `make dist` is the recipe for a
 wheel and an sdist of a commit with their hashes, and
 ["Packaging"](#packaging) below is the section a packager reads. All of it by
 agents, unattended. **`make dist` has not built anything: the session that
@@ -140,7 +140,7 @@ R2-SMALL, an agent.
 
 To use it in an application:
 
-    pip install imscribe   # 0.2.0: brings imgui-bundle 1.92.900 and imtypeset 0.4.3.192900
+    pip install imscribe   # 0.3.0: brings imgui-bundle 1.92.900 and imtypeset 0.4.3.192900
 
 imtypeset, and so text, comes with it on CPython 3.11 to 3.14 on Apple
 Silicon macOS 14 or later and on Linux x86-64 with glibc 2.28 or later;
@@ -199,7 +199,7 @@ be loaded from a second virtualenv either: imtypeset's gate answers that it
 found two copies of imgui-bundle.
 
 imtypeset's tag `v0.4.3`, commit `0bac066`, as the wheel
-`imtypeset==0.4.3.192900` from PyPI, is what 0.2.0 requires (`v0.4.1`,
+`imtypeset==0.4.3.192900` from PyPI, is what 0.2.0 and 0.3.0 require (`v0.4.1`,
 commit `e6160c0`, from 2026-10-13 and in 0.2.0b1; `v0.3.0`, commit
 `2fd705e`, built from source, before that). The full hash
 is the one line of `imtypeset.ref`, which the CI workflow's by-hand
@@ -579,7 +579,7 @@ names `make bootstrap`. `make venv-info` says what the others will use.
 `pyproject.toml` states floors for `markdown-it-py`, `fonttools` and the dev
 tools, and **two exact pins that move together: `imgui-bundle==1.92.900`**
 (since 2026-10-11; it was the floor `>=1.92.900` before) **and
-`imtypeset==0.4.3.192900`** (at 0.2.0; `0.4.1.192900` from 2026-10-13; under a platform marker;
+`imtypeset==0.4.3.192900`** (at 0.2.0 and 0.3.0; `0.4.1.192900` from 2026-10-13; under a platform marker;
 "Packaging" below). An imtypeset wheel is built for ONE imgui-bundle wheel,
 says which in its fourth number, and checks at import that it is the one
 running, so a range promised what the pairing cannot keep. An upgrade
@@ -606,7 +606,10 @@ is published.
 
 ### The version, and a file to require
 
-`imscribe.__version__` is `0.2.0` (`0.2.0b1` from 2026-10-13, `0.2.0.dev0`
+`imscribe.__version__` is `0.3.0` (made 2026-11-30: public API, `autoscroll=`
+and `imscribe.ui.autoscroll`, and a changed default, a drag past the edge
+scrolls; it is on PyPI only once the owner has pushed the tag `v0.3.0`;
+`0.2.0` from 2026-10-14, `0.2.0b1` from 2026-10-13, `0.2.0.dev0`
 the day before), the same string as `pyproject.toml`'s and as
 `pairing()["imscribe_version"]`. `0.1.0` was imscribe with its own Python
 layout core; `0.2` draws through imtypeset and nothing else. `0.2.0b1`, a
@@ -700,7 +703,7 @@ none (imtypeset's rule, its `docs/sidecar.md` section 11; imscribe's T7):
 |---|---|---|
 | `imgui-bundle` | `==1.92.900` | the imtypeset library is linked against that wheel's extension module and refuses any other at import. imscribe's own metadata states this pin |
 | `imtypeset` | `==0.4.3.192900` | the fourth number is the imgui-bundle line the wheel was built for (`1.92.900`), and that wheel itself requires `imgui-bundle==1.92.900`. `imtypeset==0.4.3` matches nothing. **Never upgrade imtypeset alone** (`pip install -U imtypeset`): the resolver takes the newest line and replaces the application's imgui-bundle. Move the two pins together. imscribe's own metadata states this pin since 2026-10-13, and refuses a library older than 0.4 at its gate |
-| `imscribe` | `==0.2.0` | the beta `0.2.0b1` is on PyPI too, and pip takes it only with `--pre` or the exact version; it requires imtypeset 0.4.1, which installs only on CPython 3.11 |
+| `imscribe` | `==0.3.0` | the beta `0.2.0b1` is on PyPI too, and pip takes it only with `--pre` or the exact version; it requires imtypeset 0.4.1, which installs only on CPython 3.11 |
 
 imscribe's metadata lists imtypeset as a **hard dependency under a platform
 marker** (since 2026-10-13; not an extra, because there is no other

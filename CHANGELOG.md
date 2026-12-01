@@ -7,7 +7,11 @@ the first change after 0.2.0; earlier history is in `docs/status.md`,
 
 ## [Unreleased]
 
-No version has been chosen for these, and none has been released.
+## [0.3.0] - 2026-11-30
+
+The version is the lead's choice, because the release adds public API
+(`autoscroll=`, `imscribe.ui.autoscroll`) and changes a default; it stays
+reversible until the tag `v0.3.0` is pushed.
 
 ### Added
 

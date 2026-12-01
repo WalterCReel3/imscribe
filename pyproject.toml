@@ -2,11 +2,12 @@
 name = "imscribe"
 # The same string as `imscribe.__version__` (`tests/test_dist.py` holds them
 # equal), which is where a host reads it at run time and where what the number
-# promises is written. `0.2.0` (2026-10-14) is the first full release; before
-# it `0.2.0b1`, a beta on PyPI. `make dist` builds the files;
-# `.github/workflows/release.yml` publishes them for a pushed tag `v0.2.0` and
+# promises is written. `0.3.0` (2026-11-30) adds the drag-past-the-edge scroll;
+# `0.2.0` (2026-10-14) was the first full release; before it `0.2.0b1`, a beta
+# on PyPI. `make dist` builds the files;
+# `.github/workflows/release.yml` publishes them for a pushed tag `v0.3.0` and
 # refuses a tag that is not this string.
-version = "0.2.0"
+version = "0.3.0"
 description = "Markdown, streaming and diff views for Dear ImGui, typeset by imtypeset"
 # The project's page on PyPI: short, and true of an installed wheel. README.md
 # is the repository's (how the tree is built, tested and measured) and is in
