@@ -49,6 +49,20 @@ reversible until the tag `v0.3.0` is pushed.
   scrolled the window, whether the drag was the stream's own or that of a diff
   drawn in it.
 
+### Fixed
+
+- Under pytest 9.2.0 and later, undoing a `monkeypatch.setattr` on a name that
+  `imscribe.ui` forwards from `imscribe.ui.composition` (for example
+  `break_paragraph`) deleted the real function from `imscribe.ui.composition`
+  for the rest of the session, so every later `compose` failed with
+  `NameError`. pytest 9.2.0 undoes a `setattr` on an object by deleting the
+  name when the object's own `__dict__` did not hold it, and `imscribe.ui`
+  holds none of composition's names there. Forwarded names now restore
+  correctly: `imscribe.ui` puts a forwarding descriptor of the name on its
+  type the first time the name is read, and the name is still only
+  composition's (`vars(imscribe.ui)` gains nothing). 0.2.0 has the same
+  forwarding and is affected as well.
+
 ### Not verified
 
 - `tests/test_drag_autoscroll.py` drives real ImGui frames with queued input
