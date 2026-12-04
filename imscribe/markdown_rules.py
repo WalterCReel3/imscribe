@@ -673,8 +673,8 @@ def _parse(parser: MarkdownIt, source: str, more_may_follow: bool = False) -> li
     `html_block` and `heading` rules at the end of the input"; `html_block`
     now answers `False` where it indexed past the source). The `except` here
     is then never reached, and it stays: `pyproject.toml` allows
-    `markdown-it-py>=3.0`, and 3.0.0 has the unguarded index. It can go when
-    the floor is 4.3.0. `tests/test_markdown.py` pins both sides by version, so
+    `markdown-it-py>=4.1`, and 4.1.0 to 4.2.x have the unguarded index. It can
+    go when the floor is 4.3.0. `tests/test_markdown.py` pins both sides by version, so
     a version that disagrees with this paragraph fails there.
     """
     if more_may_follow and source.endswith("$"):

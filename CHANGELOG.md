@@ -51,6 +51,11 @@ reversible until the tag `v0.3.0` is pushed.
 
 ### Fixed
 
+- The declared floor `markdown-it-py>=3.0` was wrong: imscribe calls
+  `ParserInline.add_terminator_char`, which markdown-it-py has only since
+  4.1.0, so on 3.0.0 to 4.0.0 the math rule fails with `AttributeError` and
+  most of the suite with it. The floor is now `markdown-it-py>=4.1`, the
+  oldest version the full suite was run on and passed (4.1.0, 4.2.0, 4.3.0).
 - Under pytest 9.2.0 and later, undoing a `monkeypatch.setattr` on a name that
   `imscribe.ui` forwards from `imscribe.ui.composition` (for example
   `break_paragraph`) deleted the real function from `imscribe.ui.composition`

@@ -1725,7 +1725,8 @@ def test_a_fence_in_another_top_level_block_is_not_the_opener_s_fence(theme: The
 # changelog, "Fix an `IndexError` in the `html_block` and `heading` rules at the
 # end of the input". CI found it by resolving `markdown-it-py>=3.0` to 4.3.0
 # while the development venv still had 4.2.0. The floor in `pyproject.toml` is
-# 3.0, so the workaround in `imscribe.markdown_rules._parse` stays.
+# 4.1, below this, so the workaround in `imscribe.markdown_rules._parse` stays
+# and this test expects the crash on 4.1.0 to 4.2.x.
 _MARKDOWN_IT_FIXED_IN = (4, 3, 0)
 
 
@@ -1750,7 +1751,7 @@ def test_a_quoted_table_under_an_unended_quote_marker_does_not_crash_the_parse(
     above it it must not (if it raises, the upstream fix did not hold and
     `imscribe.markdown_rules._parse` is still needed on a version that was
     thought not to need it). Either way a surprise fails. `_parse` stays while
-    the dependency floor is below the fixed version. What comes back is what
+    the dependency floor (4.1) is below the fixed version. What comes back is what
     the same text with its last line ended gives.
     """
     from markdown_it import MarkdownIt

@@ -705,8 +705,9 @@ Also decided, without a number:
   that a crash on model output is worse than carrying a workaround.
   Update, 2026-12-03: markdown-it-py 4.3.0 fixed the crash upstream, and CI
   (which resolves `>=3.0` to the newest) went red on the canary that expected
-  it to raise. The workaround is kept, because the floor is still 3.0 and 3.0.0
-  has the bug; the canary is now by version (raises below 4.3.0, parses at or
+  it to raise. The workaround is kept, because the floor (4.1, from the same
+  day, see "The markdown-it-py floor is 4.1") is below 4.3.0 and 4.1.0 to 4.2.x
+  have the bug; the canary is now by version (raises below 4.3.0, parses at or
   above it) rather than deleted or loosened to take either. The workaround and
   the canary can go together when the floor reaches 4.3.0.
 - **The cost of a long live table: first not scheduled, then scheduled and
@@ -1736,6 +1737,21 @@ of branch `fix/drag-edge-autoscroll`; the operator may reverse any row.
 | **An invalid mouse position (ImGui's -FLT_MAX: the mouse left the window with the button down) scrolls nothing and does not move the selection**, in `scroll_toward`, `TypesetView._handle_mouse` and the diff's drag | -FLT_MAX is finite and above every pane: unguarded it scrolled to the top at the ceiling speed and selected to the start of the document |
 | **`TypesetDiffView`: the horizontal scroll of its code uses the same rule** (the edges are the pane's code area, not the window; whole pixels, the fraction under a pixel carried to the next frame; not switched by `autoscroll`), and the vertical one is new: it scrolls the host's window by `scroll_toward(..., horizontal=False)`, and past the last row of a diff hosted in a document it goes on to the end of the window's range (not limited: the selection stays at the diff's last row). A diff with a `height_cap` is drawn in a child of its own, and that child is the window it scrolls | the old rule was a step of two cells a frame whatever the distance and whatever the frame rate; no test pinned it. The drag no longer scrolls on the frame the button comes up |
 | **A drag in `TypesetView` over a hosted widget, a press outside the view, or another view's drag scrolls nothing** | scrolling needs `_dragging`, which only a press this view saw sets |
+
+---
+
+## The markdown-it-py floor is 4.1 (2026-12-03)
+
+`pyproject.toml` said `markdown-it-py>=3.0`. Found by the builder of the CI
+canary task: the suite does not run on 3.0.0. Settled by the lead and carried
+out by the builder of `md-dep-floor` (an agent); inside the 0.3.0 release, and
+reversible until `v0.3.0` is published.
+
+| decision | reason |
+|---|---|
+| **The floor is `markdown-it-py>=4.1`** (was `>=3.0`) | `imscribe/markdown_rules.py` calls `parser.inline.add_terminator_char("$")` when math is on, and that method arrived in 4.1.0. The full suite was run, serially, on the real wheels with the wheel unzipped first on `PYTHONPATH` and the version confirmed in-process: **3.0.0: 786 failed, 3660 passed (775 of them `AttributeError ... add_terminator_char`); 4.0.0: 781 failed, 3665 passed (the same error); 4.1.0: 4446 passed, 19 skipped, 4 xfailed;** 4.2.0 (the venv, `make check`): the same 4446 passed; 4.3.0: 4445 passed and one real-window test that lost the X server to a parallel run, 15 of 15 passing alone. So 4.1.0 is the oldest on which it runs. Before this a plain `pip install imscribe` could install a version the library breaks on |
+| **Not raised to 4.3.0**; `_parse`'s `except IndexError` and the canary's lower branch stay | 4.3.0 is what would let them go (it fixed the `IndexError` upstream), but nothing in imscribe needs it, and a floor past what is needed shuts out a host pinned lower. 4.1.0 and 4.2.x still raise on a quoted table under an unended quote marker (4.2.0 run; 4.0.0 and 3.0.0 run; 4.1.0 run through the canary). They go together when the floor reaches 4.3.0 |
+| **Not run:** `make check` (ruff, black, mypy) on 4.1.0 and 4.3.0, the suite with imtypeset's `TYPESET=1` library, any version between 4.1.0 and 4.2.0 other than those named, a fresh `make bootstrap` with the new line | the three checks do not depend on the dependency version; the others were not asked |
 
 ---
 
