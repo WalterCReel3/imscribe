@@ -703,6 +703,12 @@ Also decided, without a number:
   if the reading is wrong a committed table is wrong.
 - **A workaround for a crash in markdown-it-py 4.2.0 is kept**, on the ground
   that a crash on model output is worse than carrying a workaround.
+  Update, 2026-12-03: markdown-it-py 4.3.0 fixed the crash upstream, and CI
+  (which resolves `>=3.0` to the newest) went red on the canary that expected
+  it to raise. The workaround is kept, because the floor is still 3.0 and 3.0.0
+  has the bug; the canary is now by version (raises below 4.3.0, parses at or
+  above it) rather than deleted or loosened to take either. The workaround and
+  the canary can go together when the floor reaches 4.3.0.
 - **The cost of a long live table: first not scheduled, then scheduled and
   built.** The lead's reason for leaving it was that a 600-row table is not a
   common shape. The cost at 20 rows (6.4 ms a row, measured afterwards) was not

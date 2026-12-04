@@ -18,6 +18,7 @@ produces unpacked material and the tests assert its shape, never its geometry.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -1720,21 +1721,48 @@ def test_a_fence_in_another_top_level_block_is_not_the_opener_s_fence(theme: The
     assert _leading_fence("> ***\n> - ~~~\n>   a\n", theme, _QUOTE_SHAPE) is not None
 
 
+# The first markdown-it-py that no longer raises on the sources below: its 4.3.0
+# changelog, "Fix an `IndexError` in the `html_block` and `heading` rules at the
+# end of the input". CI found it by resolving `markdown-it-py>=3.0` to 4.3.0
+# while the development venv still had 4.2.0. The floor in `pyproject.toml` is
+# 3.0, so the workaround in `imscribe.markdown_rules._parse` stays.
+_MARKDOWN_IT_FIXED_IN = (4, 3, 0)
+
+
+def _installed_markdown_it() -> tuple[int, ...]:
+    from importlib.metadata import version
+
+    found = re.match(r"\d+(\.\d+)*", version("markdown-it-py"))
+    assert found is not None
+    return tuple(int(part) for part in found[0].split("."))
+
+
 @pytest.mark.parametrize("source", ["> a|b\n>-|-\n>", "> a|b\n> -|-\n> ", "> a|b\n>-|-\n>1|2\n>"])
 def test_a_quoted_table_under_an_unended_quote_marker_does_not_crash_the_parse(
     source: str, theme: Theme
 ) -> None:
     """
-    markdown-it 4.2.0 raises `IndexError` on these; `build_document` must not.
+    markdown-it below 4.3.0 raises `IndexError` on these; `build_document` must not.
 
-    The control is the library itself, asked directly: if an upgrade fixes it
-    this test says so, and `imscribe.markdown._parse` can go. What comes back
-    is what the same text with its last line ended gives.
+    The control is the library itself, asked directly, and it is asked for
+    what the installed version is known to do: below `_MARKDOWN_IT_FIXED_IN`
+    it must raise (if it does not, the version table here is wrong), and at or
+    above it it must not (if it raises, the upstream fix did not hold and
+    `imscribe.markdown_rules._parse` is still needed on a version that was
+    thought not to need it). Either way a surprise fails. `_parse` stays while
+    the dependency floor is below the fixed version. What comes back is what
+    the same text with its last line ended gives.
     """
     from markdown_it import MarkdownIt
 
-    with pytest.raises(IndexError):
-        MarkdownIt("commonmark").enable("table").parse(source)
+    parser = MarkdownIt("commonmark").enable("table")
+    if _installed_markdown_it() < _MARKDOWN_IT_FIXED_IN:
+        with pytest.raises(IndexError):
+            parser.parse(source)
+    else:
+        assert [t.type for t in parser.parse(source)] == [
+            t.type for t in parser.parse(source + "\n")
+        ]
     document = build_document(source, theme, fake_resolve)
     assert document.blocks == build_document(source + "\n", theme, fake_resolve).blocks
     assert any(isinstance(block, TableBlock) for block in document.blocks)

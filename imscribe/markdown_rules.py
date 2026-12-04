@@ -645,7 +645,7 @@ def _reader_parser(
 
 def _parse(parser: MarkdownIt, source: str, more_may_follow: bool = False) -> list[Any]:
     r"""
-    `parser.parse(source)`, surviving the one input markdown-it 4.2.0 is known to crash on.
+    `parser.parse(source)`, surviving the one input markdown-it before 4.3.0 is known to crash on.
 
     `more_may_follow` is the caller saying the source is not known to be
     complete, which one rule wants to know (`_math_inline`: a closing dollar
@@ -653,7 +653,7 @@ def _parse(parser: MarkdownIt, source: str, more_may_follow: bool = False) -> li
     `env`, and only when the source ends in a dollar, so every other parse is
     the call it always was.
 
-    Measured: a table inside a block quote, followed by an unended line that
+    Measured on 4.2.0: a table inside a block quote, followed by an unended line that
     is only the quote's marker -- `> a|b`, `>-|-`, `>` with no newline -- raises
     `IndexError` out of `MarkdownIt.parse` (the table rule asks the HTML-block
     rule about the last line, which indexes one past the end of the source).
@@ -668,6 +668,14 @@ def _parse(parser: MarkdownIt, source: str, more_may_follow: bool = False) -> li
     spans a caller computes from `source` still fit the tokens. Only
     `IndexError` is caught, and only once: anything else, or a second failure,
     is the caller's to see.
+
+    **Upstream fixed it in 4.3.0** (its changelog: "Fix an `IndexError` in the
+    `html_block` and `heading` rules at the end of the input"; `html_block`
+    now answers `False` where it indexed past the source). The `except` here
+    is then never reached, and it stays: `pyproject.toml` allows
+    `markdown-it-py>=3.0`, and 3.0.0 has the unguarded index. It can go when
+    the floor is 4.3.0. `tests/test_markdown.py` pins both sides by version, so
+    a version that disagrees with this paragraph fails there.
     """
     if more_may_follow and source.endswith("$"):
         return list(parser.parse(source, {_MORE_MAY_FOLLOW: True}))
