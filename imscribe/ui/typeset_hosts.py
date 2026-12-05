@@ -77,10 +77,13 @@ class HostedDiff:
     is the fence's body as read so far.
     """
 
-    __slots__ = ("__weakref__", "fence", "stream", "view")
+    __slots__ = ("__weakref__", "fence", "owner", "stream", "view")
 
     def __init__(self, view: Any) -> None:
         self.view = view
+        # The document view this is drawn in, weakly: its `autoscroll` is this
+        # diff's, as it is on each frame.
+        self.owner: weakref.ref[Any] | None = None
         self.stream = UnifiedDiffStream()
         # How far `TypesetDiffFences` has read this fence. Kept here, on the
         # object the document view holds for the block: it then lives exactly
@@ -91,6 +94,9 @@ class HostedDiff:
         return float(self.view.height_for(width_px))
 
     def draw(self, *, palette: Palette | None = None, width_px: float | None = None) -> object:
+        owner = None if self.owner is None else self.owner()
+        if owner is not None:
+            self.view.autoscroll = bool(getattr(owner, "autoscroll", True))
         return self.view.draw(palette=palette, width_px=width_px)
 
     def handle_keys(self) -> None:
@@ -310,6 +316,11 @@ class TypesetDiffFences:
                 before.count("\n") if text.startswith(before) else 0
             )
         fence.hosted.fence = fence
+        # A diff in a document scrolls the window as its document does: the
+        # document's `autoscroll`, here and on every frame the diff is drawn
+        # (`HostedDiff.draw`).
+        fence.hosted.owner = weakref.ref(view)
+        fence.hosted.view.autoscroll = bool(getattr(view, "autoscroll", True))
         self._made.add(fence.hosted)
         fence.hosted.view.set_diff(fence.hosted.stream.diff)
         return fence.hosted

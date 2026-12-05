@@ -343,6 +343,7 @@ from imscribe.diff import (
     has_invisible,
     tokenize,
 )
+from imscribe.ui.autoscroll import clamp_to_window, edge_scroll, scroll_toward
 from imscribe.ui.ownership import SELECTION_OWNERSHIP, clipboard_text
 from imscribe.ui.palette import DEFAULT_PALETTE, Palette
 from imscribe.ui.typeset_view import TypesetUnavailable, library_failed, raise_failed
@@ -1934,6 +1935,14 @@ class TypesetDiffView(DiffRows):
         self.height_cap = height_cap
         self.copy_as = copy_as
         self.hand_cursor = True
+        #: Whether a drag past the edge scrolls the window the view is drawn in
+        #: up or down (`imscribe.ui.autoscroll`; the view owns the scroll, as
+        #: `TypesetView`'s "A drag past the edge scrolls" says). False leaves the
+        #: window to the host and the selection at the text under the mouse. The
+        #: code's own scroll sideways is the view's and is not switched by this:
+        #: it did that before the flag and still does.
+        self.autoscroll = True
+        self._scroll_fraction = 0.0
         #: Calls made to `syntax`, the lines handed over, and calls that raised.
         self.syntax_calls = 0
         self.syntax_lines = 0
@@ -2900,6 +2909,7 @@ class TypesetDiffView(DiffRows):
         oy: float,
         side: Any,
         press: bool = False,
+        drag: bool = False,
     ) -> tuple[_Pos | None, int | None]:
         """
         The position under the mouse and the side it is on. `side` fixes the
@@ -2907,9 +2917,20 @@ class TypesetDiffView(DiffRows):
         the mouse is in". The row is found from y by the view; the character
         along it is the library's answer (one `hit_test`), which is right for
         tabs and for a glyph that is not one cell wide.
+
+        `drag`: the mouse is taken into what is in view first, so a drag past
+        an edge selects up to the text there and the scroll brings in the
+        rest: along the code, into the pane's code area; up or down, into the
+        window (only with `autoscroll`: a host that scrolls it itself is
+        left the selection at the text under the mouse).
         """
         mouse = imgui.get_mouse_pos()
-        x = mouse.x - ox
+        x, y = mouse.x - ox, mouse.y - oy
+        if drag and imgui.is_mouse_pos_valid():
+            if self.autoscroll:
+                y = clamp_to_window(imgui, mouse.x, mouse.y)[1] - oy
+            keep = next(p for p in panes if p.side == side)
+            x = min(max(x, keep.code), max(keep.code, keep.x1 - 1.0))
         if side is ...:
             at = 0 if len(panes) == 1 or x < panes[1].x0 else 1
         else:
@@ -2936,7 +2957,7 @@ class TypesetDiffView(DiffRows):
                 return len(text)
             return offset - start
 
-        return self._position(int((mouse.y - oy) // self._row_px), pane.side, character), pane.side
+        return self._position(int(y // self._row_px), pane.side, character), pane.side
 
     def _handle_mouse(
         self,
@@ -2971,20 +2992,40 @@ class TypesetDiffView(DiffRows):
         self._end_a_drag_that_missed_its_release(imgui)
         if not self._dragging or self._anchor is None:
             return
-        pos, _ = self._pointed(imgui, sheet, panes, ox, oy, self._side)
+        # A mouse position ImGui calls invalid (-FLT_MAX: the mouse left the window with
+        # the button down) is not a place: the selection stays and nothing scrolls.
+        valid = bool(imgui.is_mouse_pos_valid())
+        pos = (
+            self._pointed(imgui, sheet, panes, ox, oy, self._side, drag=True)[0] if valid else None
+        )
         if pos is not None:
             under = self._extent(pos, self._granularity)
             self._select(min(self._anchor[0], under[0]), max(self._anchor[1], under[1]), self._side)
-            # A drag past either edge of the code scrolls it.
-            pane = next(p for p in panes if p.side == self._side)
-            x = imgui.get_mouse_pos().x - ox
-            step = int(math.ceil(2 * cell))
-            if x > pane.x1:
-                self._scroll_x = min(self._max_scroll_x, self._scroll_x + step)
-            elif x < pane.code:
-                self._scroll_x = max(0, self._scroll_x - step)
         if not imgui.is_mouse_down(imgui.MouseButton_.left):
             self._dragging = False
+        else:
+            # A drag past either edge scrolls: the code sideways, at the
+            # pane's edges (the view's own scroll, whatever `autoscroll` says),
+            # and the window the view is drawn in up or down (`imscribe.ui.
+            # autoscroll`, one rule for both; the speed is in pixels a second,
+            # not a step a frame; only with `autoscroll`).
+            pane = next(p for p in panes if p.side == self._side)
+            x = imgui.get_mouse_pos().x - ox
+            step = edge_scroll(x, pane.code, pane.x1, float(imgui.get_io().delta_time))
+            step = step if valid else 0.0
+            # `_scroll_x` is whole pixels: what a frame leaves under one is
+            # carried to the next, and dropped when the mouse is back inside
+            # or the code is at its end.
+            want = self._scroll_fraction + step if step else 0.0
+            moved = int(want)  # toward zero
+            target = max(0, min(self._max_scroll_x, self._scroll_x + moved))
+            self._scroll_fraction = want - moved if target == self._scroll_x + moved else 0.0
+            self._scroll_x = target
+            if self.autoscroll:
+                # Past the last row of a diff in a document the window goes on
+                # to the end of its own range, as it does for a drag in any
+                # view of it: the selection stays at the diff's last row.
+                scroll_toward(imgui, horizontal=False)
 
     def _copied(self) -> str:
         return self.selected_text() if self.copy_as is None else self.copy_as(self)

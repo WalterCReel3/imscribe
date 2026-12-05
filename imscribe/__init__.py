@@ -243,7 +243,7 @@ if TYPE_CHECKING:  # pragma: no cover - for type checkers; see the module docstr
     from imscribe.ui.typeset_stream_view import TypesetStreamView
     from imscribe.ui.typeset_view import Hosted, HostFor, SetLine, TypesetUnavailable, TypesetView
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 """
 This imscribe's version, as a host reads it at run time.
 
@@ -273,6 +273,10 @@ What the number says (an agent's decision, 2026-10-12; `docs/decisions.md`):
   name in `__all__` is removed or changes what it means, or when the
   imgui-bundle pin or the imtypeset line (`0.4.*` today) changes; the last
   number changes for anything else.
+- `0.3.0` (2026-11-30) adds public API (`autoscroll=`, `imscribe.ui.autoscroll`)
+  and changes a default: a drag past the edge of the window a view is drawn in
+  now scrolls it. The lead's choice of the number, reversible until a tag is
+  pushed; `CHANGELOG.md` has the list.
 
 Not in `__all__`: it is not one of the names of the surface, and
 `from imscribe import *` does not need it.

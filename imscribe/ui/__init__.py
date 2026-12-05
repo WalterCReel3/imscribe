@@ -222,6 +222,44 @@ def _is_submodule(name: str) -> bool:
     return PathFinder.find_spec(f"{__name__}.{name}", __path__) is not None
 
 
+class _Forward:
+    """
+    A name of composition's, as a data descriptor on `_Package`: reads, sets and deletes it there.
+
+    It exists for one caller, `pytest.MonkeyPatch.setattr`. From pytest 9.2
+    (#10644) it undoes a `setattr` on an instance by putting back what the
+    instance's own `__dict__` held, and when that held nothing, by *deleting*
+    the name. This package's `__dict__` holds none of composition's names
+    (nothing is copied here), so `monkeypatch.setattr(imscribe.ui,
+    "break_paragraph", spy)` came undone as `del imscribe.ui.break_paragraph`,
+    which `_Package.__delattr__` passes on, and composition lost the breaker:
+    `NameError` in `compose`, in every test that ran after the first spy. A
+    data descriptor of that name on the type is what pytest 9.2 documents as the
+    way out: it then keeps the value `getattr` gave and puts that back with
+    `setattr`, as every release before it did.
+
+    `_Package.__getattr__` makes one the first time it answers for a name
+    composition has, which is before `monkeypatch.setattr` looks, since it reads
+    the old value first. The descriptor adds no binding: the value is still only
+    composition's, and `vars(imscribe.ui)` is as it was. `_Package.__setattr__`
+    and `__delattr__` take the name before the descriptor's own are reached.
+    """
+
+    def __init__(self, name: str) -> None:
+        self.name = name
+
+    def __get__(self, instance: object, owner: type | None = None) -> Any:
+        if instance is None:
+            return self
+        return getattr(_composition(), self.name)
+
+    def __set__(self, instance: object, value: object) -> None:
+        setattr(_composition(), self.name, value)
+
+    def __delete__(self, instance: object) -> None:
+        delattr(_composition(), self.name)
+
+
 class _Package(ModuleType):
     """
     This package's own type: names it does not have are composition's.
@@ -256,9 +294,12 @@ class _Package(ModuleType):
         if "imscribe.ui.composition" not in sys.modules and _is_submodule(name):
             raise AttributeError(f"module {self.__name__!r} has no attribute {name!r}")
         try:
-            return getattr(_composition(), name)
+            value = getattr(_composition(), name)
         except AttributeError:
             raise AttributeError(f"module {self.__name__!r} has no attribute {name!r}") from None
+        if name not in vars(type(self)):
+            setattr(type(self), name, _Forward(name))
+        return value
 
     def __setattr__(self, name: str, value: Any) -> None:
         if isinstance(value, ModuleType) or (name.startswith("__") and name.endswith("__")):

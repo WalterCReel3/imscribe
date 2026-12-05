@@ -2,11 +2,12 @@
 name = "imscribe"
 # The same string as `imscribe.__version__` (`tests/test_dist.py` holds them
 # equal), which is where a host reads it at run time and where what the number
-# promises is written. `0.2.0` (2026-10-14) is the first full release; before
-# it `0.2.0b1`, a beta on PyPI. `make dist` builds the files;
-# `.github/workflows/release.yml` publishes them for a pushed tag `v0.2.0` and
+# promises is written. `0.3.0` (2026-11-30) adds the drag-past-the-edge scroll;
+# `0.2.0` (2026-10-14) was the first full release; before it `0.2.0b1`, a beta
+# on PyPI. `make dist` builds the files;
+# `.github/workflows/release.yml` publishes them for a pushed tag `v0.3.0` and
 # refuses a tag that is not this string.
-version = "0.2.0"
+version = "0.3.0"
 description = "Markdown, streaming and diff views for Dear ImGui, typeset by imtypeset"
 # The project's page on PyPI: short, and true of an installed wheel. README.md
 # is the repository's (how the tree is built, tested and measured) and is in
@@ -80,7 +81,10 @@ dependencies = [
     "imtypeset==0.4.3.192900; python_version >= '3.11' and python_version < '3.15' and ((sys_platform == 'linux' and platform_machine == 'x86_64') or (sys_platform == 'darwin' and platform_machine == 'arm64'))",
     # Block and inline parsing for the markdown litmus test. Only the parser is
     # used -- token stream in, our own box tree out. Nothing here renders HTML.
-    "markdown-it-py>=3.0",
+    # 4.1.0 is the oldest the full suite passes on (run on the real 4.0.0 and
+    # 4.1.0 wheels): `imscribe.markdown_rules` calls
+    # `ParserInline.add_terminator_char`, which arrived in 4.1.0. docs/decisions.md.
+    "markdown-it-py>=4.1",
     # Every glyph advance, kern and OpenType MATH constant comes from here
     # rather than from ImGui: see docs/decisions.md, "Metrics come from
     # fontTools". This is a runtime dependency, not a dev tool.

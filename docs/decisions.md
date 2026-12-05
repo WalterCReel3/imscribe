@@ -703,6 +703,13 @@ Also decided, without a number:
   if the reading is wrong a committed table is wrong.
 - **A workaround for a crash in markdown-it-py 4.2.0 is kept**, on the ground
   that a crash on model output is worse than carrying a workaround.
+  Update, 2026-12-03: markdown-it-py 4.3.0 fixed the crash upstream, and CI
+  (which resolves `>=3.0` to the newest) went red on the canary that expected
+  it to raise. The workaround is kept, because the floor (4.1, from the same
+  day, see "The markdown-it-py floor is 4.1") is below 4.3.0 and 4.1.0 to 4.2.x
+  have the bug; the canary is now by version (raises below 4.3.0, parses at or
+  above it) rather than deleted or loosened to take either. The workaround and
+  the canary can go together when the floor reaches 4.3.0.
 - **The cost of a long live table: first not scheduled, then scheduled and
   built.** The lead's reason for leaving it was that a 600-row table is not a
   common shape. The cost at 20 rows (6.4 ms a row, measured afterwards) was not
@@ -1707,6 +1714,44 @@ owner has been told and may reverse any. Written by R3-FINAL's builder.
 | **`cell=` stays deprecated-and-ignored through 0.2.0** | pptmstr was told to pass it two days before; it is removed one version later at the earliest |
 | **The version is `0.2.0`; the pin is `imtypeset==0.4.3.192900` with the same marker** | 0.4.3's files declare `>=3.11,<3.15` (H52 fixed), so 3.12 to 3.14 can install it; a final, not a beta |
 | **The default theme does not follow Dear ImGui's font scales** (`TypesetView(src)` is `Theme.build()`, 16 px em, at every `font_scale_main`/`font_scale_dpi`); `theme.py` says which size a host asks for, and a size that is not finite and positive raises `ValueError` | imscribe does not know the host's chrome size, a scaled default would make `TypesetView(src)` differ from `Theme.build()` and scale blocks the host built, and imtypeset leaves this to the host. Answers P47 |
+
+---
+
+## Drag past the edge scrolls the pane (2026-11-30)
+
+The operator's reading panes (pptmstr's transcript, detail and brief) could
+not extend a drag-selection beyond what was on screen: `TypesetView` hit-tested
+the mouse each frame and never scrolled, while the diff view scrolled its code
+sideways and ImGui's own `InputText` scrolls. Written by the `impl` builder
+of branch `fix/drag-edge-autoscroll`; the operator may reverse any row.
+
+| decision | reason |
+|---|---|
+| **The view owns the scroll of the window it is drawn in, not the host.** While `_dragging` (a drag the view owns) and the mouse is above or below the window's inner rectangle (and, for a window that scrolls sideways, left or right of it), the view calls `set_scroll_y` / `set_scroll_x` on the current window | the host owns the child but cannot see the drag: the press, the hold and the release are the view's own (its `invisible_button` for the length of a drag, its own `hit_test`). A host would have to ask "is a drag active" every frame and then do what only the view knows how to |
+| **`autoscroll=True` is a constructor argument of `TypesetView` and `TypesetStreamView`, and an attribute of that name on both and on `TypesetDiffView`;** False leaves the host's window alone and leaves the selection extending to the text under the mouse as before (no clamp). A diff hosted in a document (`TypesetDiffFences`) takes its document's flag on every draw (`HostedDiff.owner`, a weak reference). `TypesetDiffView`'s own scroll of its code sideways is not switched by it | a host that manages scroll itself (a scroll position it keeps, a shared scroll-area component) must be able to say so. The code's sideways scroll is the view's and was there before the flag: the flag's promise is that the *host's* scroll is never touched by a drag (review finding; the first version of the flag switched the sideways scroll off too) |
+| **One pure rule in `imscribe/ui/autoscroll.py`** (`edge_scroll`: distance past the edge to pixels this frame; `window_edges`; `scroll_toward`): `120 + 10 * distance` px/s, at most `1500` px/s, times `delta_time` clamped to 0.1 s | the speed grows with the distance and is bounded; px/s times `io.delta_time` makes it frame-rate independent; the clamp keeps one stalled frame from throwing the pane across a document. The constants are module-level (a line, 20 px, outside is about 320 px/s). They were chosen by feel and are unchanged after the operator's hand test on 2026-11-30 (eight checks in the demo with a real window and mouse; they judged the feel right); the tests hold their shape, not their values. Not run: wheel and touch-pad events, `TypesetView`'s horizontal scroll with `code_overflow="grow"`, a hosted diff with a `height_cap`; no test asserts the diff's sideways selection clamp |
+| **The visible region is the current window's `inner_rect`** (no title bar, menu bar or scroll bars), not the view's rectangle or the draw list's clip rectangle | the view is taller than the pane it is clipped to; a clip rectangle narrowed by a table cell or a `push_clip_rect` of the host would make a drag past the cell scroll the window. Not handled: a child itself clipped by its parent window (the child's own rectangle is used) |
+| **The selection is clamped to the visible part of the window while a view scrolls** (`clamp_to_window`: the mouse taken into the window's inner rectangle, a pixel inside its far edges, before `select_range`; for the diff view the row from y the same way and the column into the pane's code area). **With `autoscroll=False` it is not** | settled by the lead on a review of the first version, which selected the text under the mouse, out of sight: the brief says the selection grows to the newly visible text, and desktop views do. With `autoscroll=False` nothing scrolls and a host that scrolls itself may rely on the old reach, so that path is unchanged. Reverse by deleting the `clamp_to_window` calls (`TypesetView._handle_mouse`, `TypesetDiffView._pointed`) |
+| **`TypesetStreamView` does not follow its tail on a frame a drag scrolled the window, whoever's drag it was** (`autoscroll.scrolled_this_frame`: a mark per frame and window, set by `scroll_toward`) | `set_scroll_y(FAR_PX)` is sent after the view's own draw and would win, pinning a reader at the bottom who is dragging upward. A diff hosted in the stream scrolls the same window and the stream's own flag did not know; the mark is the window's, not a view's |
+| **`scroll_toward` sets whole pixels and carries the fraction to the next frame (per window and axis, only from the frame just before and toward the same side)**; it returns True for a mouse past an edge the window can still scroll toward, also on a frame that sets nothing yet | ImGui 1.89.9 and later rounds a scroll it is given to a whole pixel (measured on 1.92.9: 10.3 lands as 10, 20.7 as 21): a step under half a pixel (a 1000 Hz display, a mouse just outside) was lost, and one just over was rounded up, so the speed was not frame-rate independent near the edge. The diff view's sideways scroll already carried its fraction |
+| **An invalid mouse position (ImGui's -FLT_MAX: the mouse left the window with the button down) scrolls nothing and does not move the selection**, in `scroll_toward`, `TypesetView._handle_mouse` and the diff's drag | -FLT_MAX is finite and above every pane: unguarded it scrolled to the top at the ceiling speed and selected to the start of the document |
+| **`TypesetDiffView`: the horizontal scroll of its code uses the same rule** (the edges are the pane's code area, not the window; whole pixels, the fraction under a pixel carried to the next frame; not switched by `autoscroll`), and the vertical one is new: it scrolls the host's window by `scroll_toward(..., horizontal=False)`, and past the last row of a diff hosted in a document it goes on to the end of the window's range (not limited: the selection stays at the diff's last row). A diff with a `height_cap` is drawn in a child of its own, and that child is the window it scrolls | the old rule was a step of two cells a frame whatever the distance and whatever the frame rate; no test pinned it. The drag no longer scrolls on the frame the button comes up |
+| **A drag in `TypesetView` over a hosted widget, a press outside the view, or another view's drag scrolls nothing** | scrolling needs `_dragging`, which only a press this view saw sets |
+
+---
+
+## The markdown-it-py floor is 4.1 (2026-12-03)
+
+`pyproject.toml` said `markdown-it-py>=3.0`. Found by the builder of the CI
+canary task: the suite does not run on 3.0.0. Settled by the lead and carried
+out by the builder of `md-dep-floor` (an agent); inside the 0.3.0 release, and
+reversible until `v0.3.0` is published.
+
+| decision | reason |
+|---|---|
+| **The floor is `markdown-it-py>=4.1`** (was `>=3.0`) | `imscribe/markdown_rules.py` calls `parser.inline.add_terminator_char("$")` when math is on, and that method arrived in 4.1.0. The full suite was run, serially, on the real wheels with the wheel unzipped first on `PYTHONPATH` and the version confirmed in-process: **3.0.0: 786 failed, 3660 passed (775 of them `AttributeError ... add_terminator_char`); 4.0.0: 781 failed, 3665 passed (the same error); 4.1.0: 4446 passed, 19 skipped, 4 xfailed;** 4.2.0 (the venv, `make check`): the same 4446 passed; 4.3.0: 4445 passed and one real-window test that lost the X server to a parallel run, 15 of 15 passing alone. So 4.1.0 is the oldest on which it runs. Before this a plain `pip install imscribe` could install a version the library breaks on |
+| **Not raised to 4.3.0**; `_parse`'s `except IndexError` and the canary's lower branch stay | 4.3.0 is what would let them go (it fixed the `IndexError` upstream), but nothing in imscribe needs it, and a floor past what is needed shuts out a host pinned lower. 4.1.0 and 4.2.x still raise on a quoted table under an unended quote marker (4.2.0 run; 4.0.0 and 3.0.0 run; 4.1.0 run through the canary). They go together when the floor reaches 4.3.0 |
+| **Not run:** `make check` (ruff, black, mypy) on 4.1.0 and 4.3.0, the suite with imtypeset's `TYPESET=1` library, any version between 4.1.0 and 4.2.0 other than those named, a fresh `make bootstrap` with the new line | the three checks do not depend on the dependency version; the others were not asked |
 
 ---
 

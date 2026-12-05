@@ -112,6 +112,32 @@ differ; with another style table, a new document.
   a re-reading by `set_theme` (the lengths are pixels already: only the
   document's own text changes).
 
+## A drag past the edge scrolls
+
+While a drag the view owns is held (a press on the view, and not yet the
+release) and the mouse is above or below the visible part of the window the
+view is drawn in, the view scrolls that window toward the mouse on every
+frame, and the selection follows to the text that comes into view (it is
+clamped to the visible part of the window, so it grows no faster than the text
+arrives). The speed grows with the distance past the edge, is bounded, and is in pixels per
+second (`io.delta_time`): `imscribe.ui.autoscroll` has the rule, which
+`TypesetDiffView` shares. A window that scrolls sideways is followed
+sideways the same way.
+
+**The view owns the scroll, not the host (a decision, recorded in
+`docs/decisions.md`).** The host owns the child window, but it cannot see the
+drag: the press, the hold and the release are the view's (its own
+`invisible_button` for the length of a drag, and a `hit_test` of its own each
+frame). So the view calls `set_scroll_y` / `set_scroll_x` on the window it is
+drawn in, as `scroll_to` already does. A host that scrolls the pane itself
+passes `autoscroll=False` (an attribute of that name too), and then no drag
+scrolls its window; the selection still reaches the text under the mouse (it is
+not clamped to what is in view, as it is while the view scrolls). A diff hosted
+in the document takes the flag with it.
+Nothing scrolls without a drag the view owns, and a release ends it.
+`TypesetStreamView` does not follow its tail on a frame a drag scrolled the
+pane, so a drag upward from the bottom leaves it.
+
 ## How it is set: code overflow, one pitch, table widths
 
 Three choices of the view's, each a constructor argument and a `set_...`,
@@ -639,6 +665,7 @@ from imscribe.typeset_markdown import (
     parse_markdown,
     text_as_set,
 )
+from imscribe.ui.autoscroll import clamp_to_window, scroll_toward
 from imscribe.ui.ownership import (
     MIN_WIDTH_PX,
     SELECTION_OWNERSHIP,
@@ -964,6 +991,7 @@ class TypesetView:
         code_overflow: str = "wrap",
         fixed_line_height: bool = False,
         table_widths: str = "fitted",
+        autoscroll: bool = True,
     ) -> None:
         """
         `document` is what `set_document` takes; `None` is an empty view.
@@ -988,6 +1016,9 @@ class TypesetView:
         `table_widths` (one of `TABLE_WIDTHS`) are "How it is set" in the
         module docstring; each has a `set_...` to change it later. The
         defaults are what the view has always done.
+
+        `autoscroll` is "A drag past the edge scrolls" in the module
+        docstring; it is the attribute of that name, which may be set later.
 
         Raises `TypesetUnavailable` when the library is not in use, and
         `TypeError` or `ValueError` for an option that is none of its values
@@ -1086,6 +1117,9 @@ class TypesetView:
         self._anchor: Range = ((0, 0), (0, 0))
         self._granularity = 0
         self._dragging = False
+        self.autoscroll = _flag(autoscroll, "autoscroll")
+        """Whether a drag past the window's edge scrolls it ("A drag past the edge scrolls")."""
+        self._autoscrolled = False
         self._drawn_frame = -(2**31)
         self._owned = 0
         self._origin: tuple[float, float] | None = None
@@ -3244,6 +3278,7 @@ class TypesetView:
         self._vertices = 0
         self._hit = None
         self._hot = None
+        self._autoscrolled = False
         imgui.dummy(imgui.ImVec2(self._width, self._height))
         if self._owned:
             self._yield_selection()
@@ -3442,6 +3477,7 @@ class TypesetView:
         )
         self._hit = None
         self._hot = None
+        self._autoscrolled = False
         if over and not self._dragging:
             hit = self._hit = doc.hit_test(local)
             if hit.tag and hit.inside and self._target(hit.tag) is not None:
@@ -3469,13 +3505,27 @@ class TypesetView:
             self._dragging = True
             self._all_selected = False
             self._selection = None if self._anchor[0] == self._anchor[1] else self._anchor
+        elif self._dragging and not imgui.is_mouse_pos_valid():
+            # The mouse left the window with the button down (ImGui's -FLT_MAX): no
+            # place to extend to and none to scroll toward; the drag goes on when it is back.
+            if not down:
+                self._dragging = False
         elif self._dragging:
-            under = doc.select_range(local, local, self._granularity)
+            reach = local
+            if self.autoscroll:
+                # Only to what is in view: the pane follows the mouse, and the
+                # text it brings in is reached on the frames after.
+                x, y = clamp_to_window(imgui, mouse.x, mouse.y)
+                reach = (x - origin.x, y - origin.y)
+            under = doc.select_range(reach, reach, self._granularity)
             start = min(self._anchor[0], _position(under.start))
             end = max(self._anchor[1], _position(under.end))
             self._selection = None if start == end else (start, end)
             if not down:
                 self._dragging = False
+            elif self.autoscroll:
+                # Past the window's edge the pane follows the mouse.
+                self._autoscrolled = scroll_toward(imgui)
 
         if live and self.hand_cursor:
             imgui.set_mouse_cursor(imgui.MouseCursor_.hand)

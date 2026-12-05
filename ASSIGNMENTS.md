@@ -27,6 +27,47 @@ open a socket on the runner: `plain` 1 failed of 3645, `typeset` 2 failed
 of 4301; everything else passed). Section 1 is left as it was written, as
 the record of the steps.
 
+## 00. Release imscribe 0.3.0 (not done: the tag is yours to push)
+
+Written 2026-11-30 by the builder of the task `release-0.3.0-bump` (an
+agent). The work is on `fix/drag-edge-autoscroll` (a drag past the edge of a
+pane scrolls it; `CHANGELOG.md` has the list). The lead chose 0.3.0 because
+the change adds public API (`autoscroll=`, `imscribe.ui.autoscroll`) and
+changes a default; you did not name a version, and it stays reversible until
+you push a tag. The bump commit (version in `pyproject.toml` and
+`imscribe.__version__`, `CHANGELOG.md`, the two READMEs, this section) is the
+last on the branch. No agent has tagged or pushed. The dependency pins
+(`imgui-bundle==1.92.900`, `imtypeset==0.4.3.192900`) are unchanged, and the
+trusted publisher set up for 0.2.0b1 serves this release too.
+
+- [ ] **Merge the pull request `fix/drag-edge-autoscroll` into `main`,
+      keeping the bump commit.** If you squash-merge, the commit to tag is the
+      squash commit on `main`, not the branch's last one: `release.yml`
+      reads `pyproject.toml` at the tagged commit, and either has the version
+      `0.3.0`. Wait for `ci.yml` to be green on `main`.
+- [ ] **Tag that commit and push the tag:**
+
+      ```sh
+      cd ~/Source/imgui-adv-text
+      git tag -a v0.3.0 -m "imscribe 0.3.0" <the merged commit>
+      git push origin v0.3.0
+      ```
+
+      The tag must equal the version (`0.3.0`), or `release.yml` ("The tag
+      is the version") refuses. A file name is never accepted twice by PyPI:
+      if the run publishes something wrong, the fix is `0.3.1`, not a re-tag.
+- [ ] **Watch the release run** (`gh run watch`, or the Actions tab): it
+      builds, installs the wheel with its imtypeset and asks it for its
+      library, then publishes to PyPI.
+- [ ] **Verify from PyPI in a new environment** (and on CPython 3.13 as
+      well, as section 0 did):
+
+      ```sh
+      python3.11 -m venv /tmp/i311 && /tmp/i311/bin/pip install imscribe==0.3.0
+      /tmp/i311/bin/python -m imscribe.typesetter     # exit 0, "ready"
+      /tmp/i311/bin/python -c "import imscribe; print(imscribe.__version__)"   # 0.3.0
+      ```
+
 ## 0. Release imscribe 0.2.0 (done 2026-10-15: tag `v0.2.0` on `af06f77`, release run 38734248219, on PyPI)
 
 Written by R3-FINAL's builder (an agent). The work is on

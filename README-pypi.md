@@ -14,7 +14,7 @@ Python layer over it: it reads the markdown, describes it to the library, and
 is the views. There is no other renderer in it: where imtypeset is not
 installed a view draws nothing and says why.
 
-This is `0.2.0`, the first full release (`0.2.0b1` was the beta before it):
+This is `0.3.0` (`0.2.0` was the first full release, `0.2.0b1` the beta before it):
 
 ```
 pip install imscribe
@@ -95,6 +95,12 @@ sentence says so instead.
 `TypesetStreamView` takes text as it arrives (`append`), and `TypesetDiffView`
 two texts or a unified diff. `python -m imscribe.typesetter` prints, with no
 window, which imtypeset was found and whether it was accepted.
+
+Selecting by dragging scrolls: a drag that starts in a view and goes past the
+top or bottom edge of the window it is drawn in (or the left or right edge,
+where the window scrolls sideways) scrolls that window toward the mouse, faster
+the further out the mouse is, and the selection grows to the text that comes
+into view. A host that scrolls the window itself passes `autoscroll=False`.
 
 ## What is not known
 

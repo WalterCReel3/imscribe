@@ -262,6 +262,7 @@ EXPECTED = {
     "imscribe.ui": NOTHING,
     "imscribe.ui.palette": NOTHING,
     "imscribe.ui.ownership": NOTHING,
+    "imscribe.ui.autoscroll": NOTHING,
     "imscribe.primitives": NOTHING,
     "imscribe.theme": THEME,
     "imscribe.ui.pages": THEME,
@@ -1400,6 +1401,36 @@ def test_replacing_a_name_on_the_package_reaches_the_code_that_reads_it(
     monkeypatch.undo()
     assert composition.break_paragraph is real
     assert package.break_paragraph is real
+
+
+def test_a_composition_name_read_on_the_package_is_a_data_descriptor_of_its_type() -> None:
+    """
+    What pytest 9.2's `monkeypatch.setattr` looks for, so that the test above is
+    not the only thing that says so, and it only on that release.
+
+    From 9.2 an instance's `setattr` is undone from the instance's own
+    `__dict__`, and a name that `__dict__` lacks is *deleted* to undo it,
+    unless the type has a data descriptor of that name. The package keeps none
+    of composition's names in its `__dict__` (the test above holds that), so
+    without the descriptor the undo of a spy on `break_paragraph` deleted the
+    breaker from composition and every later `compose` raised `NameError`
+    (CI run 46646355943, 65 failed and 9 errors, on pytest 9.2.0).
+    """
+    import imscribe.ui as package
+    from imscribe.ui import composition
+
+    real = package.break_paragraph  # the read is what makes the descriptor
+    descriptor = vars(type(package))["break_paragraph"]
+    assert hasattr(type(descriptor), "__set__") and hasattr(type(descriptor), "__delete__")
+    assert "break_paragraph" not in vars(package)
+
+    # The undo that 9.2 would do for a spy, and the one 9.1 does: both end
+    # with the real function back in composition.
+    spy = object()
+    package.break_paragraph = spy  # type: ignore[assignment]
+    assert composition.break_paragraph is spy and package.break_paragraph is spy
+    package.break_paragraph = real  # type: ignore[assignment]
+    assert composition.break_paragraph is real and "break_paragraph" not in vars(package)
 
 
 def test_setting_and_deleting_on_the_package_follow_composition(

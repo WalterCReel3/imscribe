@@ -91,8 +91,8 @@ packager needs in one place.** pptmstr, the first host, asked for thirty-three
 things in all (P1 to P33); what was built for P21 to P33 since the paragraph
 above is in [`docs/status.md`](docs/status.md) section 0g, with who measured
 what. The pin moved twice that day, from imtypeset `c9f8902` to `03b5cd4` to
-its `v0.3.0` (commit `2fd705e`), each time after both gates. imscribe is now
-version `0.2.0.dev0` (`imscribe.__version__`), `make dist` is the recipe for a
+its `v0.3.0` (commit `2fd705e`), each time after both gates. imscribe was
+then version `0.2.0.dev0` (`imscribe.__version__`), `make dist` is the recipe for a
 wheel and an sdist of a commit with their hashes, and
 ["Packaging"](#packaging) below is the section a packager reads. All of it by
 agents, unattended. **`make dist` has not built anything: the session that
@@ -140,7 +140,7 @@ R2-SMALL, an agent.
 
 To use it in an application:
 
-    pip install imscribe   # 0.2.0: brings imgui-bundle 1.92.900 and imtypeset 0.4.3.192900
+    pip install imscribe   # 0.3.0: brings imgui-bundle 1.92.900 and imtypeset 0.4.3.192900
 
 imtypeset, and so text, comes with it on CPython 3.11 to 3.14 on Apple
 Silicon macOS 14 or later and on Linux x86-64 with glibc 2.28 or later;
@@ -199,7 +199,7 @@ be loaded from a second virtualenv either: imtypeset's gate answers that it
 found two copies of imgui-bundle.
 
 imtypeset's tag `v0.4.3`, commit `0bac066`, as the wheel
-`imtypeset==0.4.3.192900` from PyPI, is what 0.2.0 requires (`v0.4.1`,
+`imtypeset==0.4.3.192900` from PyPI, is what 0.2.0 and 0.3.0 require (`v0.4.1`,
 commit `e6160c0`, from 2026-10-13 and in 0.2.0b1; `v0.3.0`, commit
 `2fd705e`, built from source, before that). The full hash
 is the one line of `imtypeset.ref`, which the CI workflow's by-hand
@@ -382,6 +382,62 @@ outside the clip rectangle no longer calls the library.
 | keep hundreds of views in one scrolling pane | nothing to call: a `TypesetView` or `TypesetStreamView` out of sight rests on the size its last draw measured. `TypesetDiffView` does not rest |
 | stop child processes inheriting the two variables | remove them after the first load (route 1 above) |
 
+**Since 2026-11-30: a drag past the edge scrolls the pane.** While a drag a
+view owns is held with the mouse above or below the window the view is drawn
+in (and, for a window that scrolls sideways, left or right of it), the view
+scrolls that window toward the mouse every frame, and the selection follows
+to the text that comes into view. Without a drag the view owns (a press that
+began outside it, another view's drag, a button that is up) nothing scrolls,
+and a view that is not being dragged draws and selects as it did.
+`docs/decisions.md`, "Drag past the edge scrolls the pane", has the reasons.
+`tests/test_drag_autoscroll.py` drives it over real ImGui frames with the mouse
+queued as input events (no window; it needs the library, as `make test
+TYPESET=1` has it): a drag past each edge of the three views, the selection
+reaching the text that comes into view, scrolling stopping on release and when
+the mouse comes back inside, nothing scrolling without a drag the view owns,
+the speed against distance, the ceiling and the frame rate (30, 60 and 144 Hz),
+a diff in a followed stream, `autoscroll=False` on a document with a diff in
+it, a step under a pixel a frame, and a mouse position ImGui calls invalid.
+**Hand-tested, as of 2026-11-30: the operator ran eight checks in the demo
+(`make run`) with a real window and mouse, and judged the feel right (the
+speed just past the bottom edge and further out up to the ceiling, the top
+edge, the selection held to the visible edge with Ctrl+C copying what was
+highlighted, stopping on release and when the mouse comes back inside, no
+scroll for a press outside the pane or a hover with the button up, the diff
+tab's sideways drag, and a stream following its tail, dragged up). The
+constants were left as they are. The tests hold their shape, not their
+values. Not run: a touch pad's or a wheel's scroll events, `TypesetView`'s
+horizontal scroll (`code_overflow="grow"`), and a diff hosted with a
+`height_cap`; and no test asserts that the diff's sideways selection stops at
+the visible column.** `scripts/mouse_probe.py` does not
+exercise it: its "drag past the bottom" gesture turns `autoscroll` off, because
+it asserts the text under the pointer at release and a scroll moves that text.
+
+| to | names |
+|---|---|
+| leave the scroll to the host | `TypesetView(autoscroll=False)`, `TypesetStreamView(autoscroll=False)`, or the attribute `autoscroll` on those and on `TypesetDiffView` (which has no constructor argument for it). **The view owns the scroll by default**: the host's child cannot see the drag, so the view calls `set_scroll_y` / `set_scroll_x` on the window it is drawn in. A host that keeps its own scroll position, or has a scroll-area component of its own, passes `False`; the selection then extends to the text under the mouse, which is as it was before. A diff drawn inside a document (`TypesetDiffFences`) takes its document's `autoscroll`, on every frame. `TypesetDiffView`'s own scroll of its code sideways is not the host's and `False` does not switch it off |
+| know how fast it scrolls | `imscribe.ui.autoscroll.edge_scroll(mouse, low, high, delta_time)`: pixels this frame, signed. The speed is `BASE_SPEED + GAIN * distance` px/s (120 + 10 per pixel past the edge), at most `MAX_SPEED` (1500 px/s), times `io.delta_time` clamped to `MAX_FRAME_S` (0.1 s), so a drag scrolls the same at 30 Hz and 240 Hz and one stalled frame does not throw the pane across a document. About 320 px/s for a mouse one 20 px line outside. A mouse that stays outside scrolls every frame |
+| know what counts as the edge | `window_edges`: the current window's inner rectangle (no title bar, menu bar or scroll bars), not the view's own rectangle and not the draw list's clip rectangle. A child itself clipped by its parent window is not handled: the child's own rectangle is used |
+
+What each view does. `TypesetView` scrolls the window in both directions
+(markdown is shown by it: there is no separate view). `TypesetStreamView`
+does the same and, on a frame a drag scrolled, does not follow its tail, or a
+reader dragging upward would be pinned to the bottom. `TypesetDiffView` scrolls
+its code sideways with the same rule as the others (it was a fixed step of two
+cells a frame at any distance, and scrolled on the frame the button came up; it
+no longer does either) and now scrolls the host's window vertically too (a
+diff in a document goes on scrolling that window to the end of its range past
+the diff's last row; the selection stays at that row). While a view scrolls, the
+selection is **clamped to the visible part of the window**: it grows to the
+text that has come into view and not to the text that is out of sight under the
+mouse, as in a desktop text view. A view with `autoscroll=False` scrolls
+nothing and does not clamp. The scroll is set in whole pixels, as ImGui rounds
+it, with what a frame leaves under a pixel carried to the next (`ImGui` 1.89.9
+and later; tried on 1.92.9), and a mouse position ImGui calls invalid (the
+mouse left the window with the button down) neither scrolls nor moves the
+selection. Horizontal scrolling of `TypesetView`'s window
+(`code_overflow="grow"`) uses the same helper and was **not** tried.
+
 **A host that holds the before and after text must build its diff from them**
 (`from_texts`, `from_edits`) and not from a unified string of its own making:
 `difflib` over texts with no closing newline writes a removed and an added line
@@ -523,7 +579,7 @@ names `make bootstrap`. `make venv-info` says what the others will use.
 `pyproject.toml` states floors for `markdown-it-py`, `fonttools` and the dev
 tools, and **two exact pins that move together: `imgui-bundle==1.92.900`**
 (since 2026-10-11; it was the floor `>=1.92.900` before) **and
-`imtypeset==0.4.3.192900`** (at 0.2.0; `0.4.1.192900` from 2026-10-13; under a platform marker;
+`imtypeset==0.4.3.192900`** (at 0.2.0 and 0.3.0; `0.4.1.192900` from 2026-10-13; under a platform marker;
 "Packaging" below). An imtypeset wheel is built for ONE imgui-bundle wheel,
 says which in its fourth number, and checks at import that it is the one
 running, so a range promised what the pairing cannot keep. An upgrade
@@ -550,7 +606,10 @@ is published.
 
 ### The version, and a file to require
 
-`imscribe.__version__` is `0.2.0` (`0.2.0b1` from 2026-10-13, `0.2.0.dev0`
+`imscribe.__version__` is `0.3.0` (made 2026-11-30: public API, `autoscroll=`
+and `imscribe.ui.autoscroll`, and a changed default, a drag past the edge
+scrolls; it is on PyPI only once the owner has pushed the tag `v0.3.0`;
+`0.2.0` from 2026-10-14, `0.2.0b1` from 2026-10-13, `0.2.0.dev0`
 the day before), the same string as `pyproject.toml`'s and as
 `pairing()["imscribe_version"]`. `0.1.0` was imscribe with its own Python
 layout core; `0.2` draws through imtypeset and nothing else. `0.2.0b1`, a
@@ -644,7 +703,7 @@ none (imtypeset's rule, its `docs/sidecar.md` section 11; imscribe's T7):
 |---|---|---|
 | `imgui-bundle` | `==1.92.900` | the imtypeset library is linked against that wheel's extension module and refuses any other at import. imscribe's own metadata states this pin |
 | `imtypeset` | `==0.4.3.192900` | the fourth number is the imgui-bundle line the wheel was built for (`1.92.900`), and that wheel itself requires `imgui-bundle==1.92.900`. `imtypeset==0.4.3` matches nothing. **Never upgrade imtypeset alone** (`pip install -U imtypeset`): the resolver takes the newest line and replaces the application's imgui-bundle. Move the two pins together. imscribe's own metadata states this pin since 2026-10-13, and refuses a library older than 0.4 at its gate |
-| `imscribe` | `==0.2.0` | the beta `0.2.0b1` is on PyPI too, and pip takes it only with `--pre` or the exact version; it requires imtypeset 0.4.1, which installs only on CPython 3.11 |
+| `imscribe` | `==0.3.0` | the beta `0.2.0b1` is on PyPI too, and pip takes it only with `--pre` or the exact version; it requires imtypeset 0.4.1, which installs only on CPython 3.11 |
 
 imscribe's metadata lists imtypeset as a **hard dependency under a platform
 marker** (since 2026-10-13; not an extra, because there is no other
