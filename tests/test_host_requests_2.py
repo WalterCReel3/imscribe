@@ -469,7 +469,7 @@ from dataclasses import replace
 
 from imgui_bundle import imgui
 
-from imscribe import typesetter
+from imscribe import sp_from_px, typesetter
 from imscribe.description import (
     KIND_CODE, BlockDescription, RunDescription, StyleDescription, description_of,
 )
@@ -792,6 +792,17 @@ live.select_all()
 report["p29"]["recipe"] = {"texts": list(settled.texts), "copy": settled.selected_text(),
                            "stream_texts": list(live.texts), "stream_copy": live.selected_text()}
 
+# The hang of a wrapped code line, by theme em and code-face em: [body, one cell, the hangs].
+report["hang"] = []
+for body, face in [(16, 16), (20, 20), (16, 24), (16, 12), (20, 13)]:
+    sized = Theme.build(float(body))
+    own = sized.style(BlockKind.CODE)
+    own = replace(own, font=replace(own.font, size=sp_from_px(float(face))))
+    view = shown([MarkdownCode(style=own, text="x " * 99)], theme=sized)
+    rows, doc = view.set_lines(0, 1), view.native_document
+    report["hang"].append([body, doc.caret_rect((0, 1))[0] - doc.caret_rect((0, 0))[0],
+                           sorted({round(row.left - rows[0].left, 2) for row in rows[1:]})])
+
 report["module_at_end"] = typesetter.module() is not None
 report["ready_at_end"] = typesetter.ready()
 report["reason_at_end"] = typesetter.reason()
@@ -1027,3 +1038,14 @@ def test_p29_a_recipe_copied_out_of_a_view_has_its_tabs(drawn: dict[str, Any]) -
     assert recipe["texts"] == ["Build:", "all:\n\t$(CC) -o a\tb.c"]
     assert recipe["copy"] == "Build:\n\nall:\n\t$(CC) -o a\tb.c"
     assert recipe["stream_texts"] == recipe["texts"] and recipe["stream_copy"] == recipe["copy"]
+
+
+def test_the_hang_of_a_wrapped_code_line_is_two_body_ems_in_whole_code_cells(
+    drawn: dict[str, Any],
+) -> None:
+    """Two body ems (`Theme.build`'s) in whole cells of a code face set by em: 4 at the body's."""
+    for body, cell, hang in drawn["hang"]:
+        assert hang == [pytest.approx(round(2 * body / cell) * cell, abs=0.05)], (body, cell)
+    assert [hang[0] / cell for _, cell, hang in drawn["hang"][:2]] == pytest.approx(
+        [4, 4], abs=0.01
+    )

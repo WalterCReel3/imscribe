@@ -23,6 +23,16 @@ the first change after 0.2.0; earlier history is in `docs/status.md`,
   `selected_markdown()`. The default `"text"` writes what it always did, and
   a host's `copy_as` wins over both.
 
+### Fixed
+
+- The documented hang of a wrapped code line (`code_overflow="wrap"`) said "two
+  ems" without saying whose. Measured at imtypeset 0.4.3: two ems of the
+  theme's body (paragraph) size, rounded to a whole number of the code face's
+  cells, so the code face's size does enter, only through the cell. With the
+  code face's em the body's em that is 4 cells, two of its own ems; at a code
+  em 1.5 times the body's, 3 cells (1.5 of its ems; 16 and 24 em units). The
+  leading and the measure do not enter. Documentation and a test only.
+
 ## [0.3.0] - 2026-11-30
 
 The version is the lead's choice, because the release adds public API

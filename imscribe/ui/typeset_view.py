@@ -145,7 +145,10 @@ each defaulting to what the view always did, each checked at the call.
 
 **`code_overflow`** (`CODE_OVERFLOWS`; pptmstr's P12): what becomes of a code
 line longer than the measure. `"wrap"` (the default) continues it on further
-lines hung by two ems; `"clip"` cuts it at the measure when drawn (a copy
+lines hung by two ems of the theme's body (paragraph) size, rounded to a whole
+number of the code face's cells (`tests/test_host_requests_2.py`): 4 cells,
+two of its own ems, where the code face's em is the body's, another count of
+cells where it is not; `"clip"` cuts it at the measure when drawn (a copy
 has all of it); `"grow"` lets it run on. Under `"grow"` prose is still
 broken at the measure (`column_width`), and the view CLAIMS its content's
 width (`content_width`, which is `width`): in a child window with
@@ -823,7 +826,8 @@ CODE_OVERFLOWS: Final = ("wrap", "clip", "grow")
 """
 What a view can do with a code line longer than the measure (`TypesetView.code_overflow`).
 
-`"wrap"`, the default: it continues on further lines, hung by two ems.
+`"wrap"`, the default: it continues on further lines, hung by two ems of the
+theme's body em, in whole cells of the code face (4 where its em is the body's).
 `"clip"`: it is cut at the measure when drawn, and a copy has all of it.
 `"grow"`: it runs on, the view claims its content's width and the host's
 window scrolls sideways. The library's `ImTypesetCodeOverflow_`, by name.
