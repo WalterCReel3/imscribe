@@ -653,7 +653,7 @@ from imscribe.description import (
     settled,
     unencodable_count,
 )
-from imscribe.markdown_rules import BlockSource
+from imscribe.markdown_rules import BlockSource, SourceSpan
 from imscribe.primitives import px_from_sp
 from imscribe.theme import BlockKind, BlockStyle
 from imscribe.typeset_markdown import (
@@ -2343,24 +2343,67 @@ class TypesetView:
         text = self.source if source is None else source
         if text is None:
             return ""
-        spans = []
+        spans: list[SourceSpan] = []
         for block in self.selected_blocks():
             where = self.source_of(block)
             if where is not None and where.span not in spans:
                 spans.append(where.span)
-        spans.sort(key=lambda span: span.line_start)
-        pieces: list[str] = []
-        previous_end: int | None = None
-        for span in spans:
-            if previous_end is not None and span.line_start < previous_end:
-                continue
-            if pieces and previous_end is not None and span.line_start > previous_end:
-                if not pieces[-1].endswith("\n"):
-                    pieces.append("\n")
-                pieces.append("\n")
-            pieces.append(span.of(text))
-            previous_end = span.line_end
-        return "".join(pieces)
+        return _in_source_order(
+            (span, span.of(text)) for span in sorted(spans, key=lambda span: span.line_start)
+        )
+
+    def selected_markdown(self) -> str:
+        """
+        The selection as Markdown that keeps its formatting; `""` with none.
+
+        A block taken whole is its source lines verbatim; any other is written
+        anew by `imscribe.typeset_markdown.selection_markdown` (what it keeps
+        and loses is said there). When the first piece sits in a list or a
+        quote, its container's indent is taken off every piece inside the
+        same container, whole or not; a whole top-level block, indented code
+        included, is verbatim. A view with no source text (given blocks, a
+        `Description`) answers `selected_text()`. A reference link keeps no
+        definition, and a CRLF source is not made LF.
+        """
+        if self._selection is None:
+            return ""
+        chosen, text = self.selected_blocks(), self.source
+        spans: list[Any] = [getattr(self.source_of(at), "span", None) for at in chosen]
+        if text is None or None in spans:
+            return self.selected_text()
+        (first, begin), (last, finish) = self._selection
+        pieces: list[tuple[SourceSpan, str]] = []
+        strip: Callable[[str], str | None] | None = None  # the first piece's container
+        for at, span in zip(chosen, spans, strict=True):
+            block: Any = self._blocks[at]
+            size = len(self._texts[at])
+            start, end = (begin if at == first else 0), (finish if at == last else size)
+            info = isinstance(block, MarkdownText) and block.kind is BlockKind.CODE
+            if info and at + 1 in chosen:
+                continue  # the code block after it writes the fence
+            whole = start <= 0 and end >= size and not info
+            if not whole and isinstance(block, MarkdownText) and block.text != self._texts[at]:
+                block = text_as_set(block)
+            first_line = span.of(text).split("\n", 1)[0]
+            piece = (
+                span.of(text)
+                if whole
+                else _markdown.selection_markdown(block, start, end, self.theme, first_line)
+            )
+            if not pieces:
+                # In a list or quote as parsed, not as styled: a theme may indent neither.
+                deep = block.left_indent > block.style.left_indent
+                kind = getattr(block, "kind", None)
+                item = kind in (BlockKind.BULLET_ITEM, BlockKind.ORDERED_ITEM)
+                inside = deep or item or getattr(block, "quote_depth", 0)
+                code = isinstance(block, _markdown.MarkdownCode)
+                strip = _markdown.source_prefix(first_line if inside else "", code)[1]
+            if strip is not None and (cut := strip(piece)) is not None:
+                piece = cut
+            else:
+                strip = None  # the container ended
+            pieces.append((span, piece))
+        return _in_source_order(pieces)
 
     @property
     def native_document(self) -> Any:
@@ -3565,6 +3608,18 @@ class TypesetView:
         scrolling child's; never as well as `draw`, which would copy twice.
         """
         self._handle_keys()
+
+
+def _in_source_order(pieces: Iterable[tuple[SourceSpan, str]]) -> str:
+    """The pieces as the source lays them out: lines that touch stay so, a gap is one blank line."""
+    out, end = "", None
+    for span, piece in pieces:
+        if end is not None:
+            if span.line_start < end:
+                continue
+            out += ("" if out.endswith("\n") else "\n") + ("\n" if span.line_start > end else "")
+        out, end = out + piece, span.line_end
+    return out
 
 
 def _position(position: Any) -> Position:

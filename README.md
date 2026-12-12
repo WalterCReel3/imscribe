@@ -333,7 +333,7 @@ calls, in the order it calls it:
 | a settled document in a pane | `TypesetView(markdown, theme=, palette=)`, then `draw()` inside the host's own window: fills the pane, paints no background, selectable, culled by the library |
 | when it cannot draw | `TypesetUnavailable`, from the constructor with no library and from `draw()` when it is not ready or the library failed; the message is the reason. There is nothing else to draw with |
 | colour | `Palette`, `DARK_PALETTE`, `Palette.with_roles`; `TypesetView.set_colours` for inks over ranges |
-| links, copy, where the mouse is | `TypesetView(on_link=, copy_as=)`, `selected_source`, `under_mouse`, `block_under_mouse` |
+| links, copy, where the mouse is | `TypesetView(on_link=, copy_as=)`, `selected_source`, `selected_markdown`, `under_mouse`, `block_under_mouse` |
 | tables | blocks of the library's document: cells wrap, select, copy and are searched; `set_table_columns` to state widths |
 | columns | `TypesetView.set_columns(3, height=...)` or `(3, balance=True)` |
 | a document that arrives in pieces | `MarkdownStream`, `TypesetStreamView` |

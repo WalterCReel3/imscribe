@@ -13,6 +13,11 @@ the first change after 0.2.0; earlier history is in `docs/status.md`,
   is not drawn, under the conditions `draw` applies (the view owns the
   selection, no text input is active, Ctrl is held). `TypesetDiffView` already
   had it. A host calls it once a frame in place of `draw`, never as well.
+- `TypesetView.selected_markdown()`: the selection as Markdown that keeps its
+  formatting (headings, emphasis, code, links, formulas, lists, quotes,
+  tables). A block selected whole is its source lines verbatim; a part is
+  written anew by `imscribe.typeset_markdown.selection_markdown`, whose
+  docstring lists what is lost. Ctrl+C and `selected_text()` are unchanged.
 
 ## [0.3.0] - 2026-11-30
 

@@ -213,6 +213,7 @@ either, since 2026-10-11: `imscribe.theme` says how.)
 from __future__ import annotations
 
 import collections
+import itertools
 import re
 import threading
 from collections.abc import Callable, Sequence
@@ -300,6 +301,7 @@ __all__ = [
     "describe_markdown",
     "parse_markdown",
     "reader_options",
+    "selection_markdown",
     "table_text",
     "text_as_set",
 ]
@@ -1444,6 +1446,174 @@ def text_as_set(block: MarkdownText) -> MarkdownText:
             for formula in block.formulas
             if clip(formula.end) > clip(formula.start)
         ),
+    )
+
+
+# Part of a block, as Markdown
+
+_ESCAPED = re.compile(r"[\\`*_\[\]<>$~|]|&(?=#?\w+;)")
+_LINE_START = re.compile(r"(?m)^( *)(?:([#>+=-])|(\d+)([.)]))")
+_PREFIX = re.compile(r"(?:[ \t]*(?:>|(?:[-+*]|\d{1,9}[.)])(?=[ \t])))*[ \t]*")
+_INDENT = re.compile(r"((?: *>[ ]?)*)( *)")  # quote marks, then the indent inside them
+_LEAD = re.compile(r"(?m)^[ \t>]*")
+_MARKER = re.compile(r"#+|[-+*]|\d+[.)]")
+_PIPE = re.compile(r"(?<!\\)\|")
+_RULES = {ColumnAlign.LEFT: ":---", ColumnAlign.CENTER: ":---:", ColumnAlign.RIGHT: "---:"}
+
+
+def source_prefix(first_line: str, code: bool = False) -> tuple[str, Callable[[str], str | None]]:
+    """
+    A source line's opening (quote marks, list markers, indent; tabs to stops
+    of 4), and a function that takes off a piece the indent of its container,
+    the spaces before the first quote mark and those after the last: None if
+    the piece does not start with it. An indented `code` block's own four
+    columns are not its container's.
+    """
+    found = _PREFIX.match(first_line)[0]  # type: ignore[index]
+    prefix = found.expandtabs(4)
+    quotes, spaces = _INDENT.match(prefix).groups()  # type: ignore[union-attr]
+    if code and not first_line[len(found) :].startswith(("```", "~~~")):
+        spaces = spaces[4:]  # an indented block's own columns
+    lead = len(quotes) - len(quotes.lstrip())
+    if not (lead or spaces):
+        return prefix, lambda piece: piece
+    cut = re.compile(rf"(?m)^ {{{lead}}}((?: *>[ ]?){{{quotes.count('>')}}}) {{{len(spaces)}}}")
+
+    def strip(piece: str) -> str | None:
+        piece = _LEAD.sub(lambda hit: hit[0].expandtabs(4), piece)
+        return cut.sub(r"\1", piece) if cut.match(piece) else None
+
+    return prefix, strip
+
+
+def _marks(kind: BlockKind, theme: Theme) -> dict[int, str]:
+    """The emphasis mark of each face in a `kind` block; its own base face has none."""
+    flags = ((0, 0, ""), (1, 0, "**"), (0, 1, "*"), (1, 1, "***"))
+    made = [(theme.face_for(kind, Emphasis(bold=bool(b), italic=bool(i))), m) for b, i, m in flags]
+    return {face_role(face): mark for face, mark in reversed(made)}  # the first mark of a face wins
+
+
+def _ticks(text: str, least: int) -> str:
+    return "`" * max(least, max(map(len, re.findall("`+", text)), default=0) + 1)
+
+
+def _inline(block: MarkdownText | MarkdownCell, start: int, end: int, marks: dict[int, str]) -> str:
+    """Characters `[start, end)` of a text or a cell as inline Markdown."""
+    for found in block.formulas:  # a formula is never cut in half
+        if found.state == "set" and found.start < end and start < found.end:
+            start, end = min(start, found.start), max(end, found.end)
+    cuts = {start, end}
+    for ranged in (block.runs, block.links, block.formulas):
+        cuts.update(at for one in ranged for at in (one.start, one.end) if start < at < end)
+    edges = sorted(cuts)
+    parts: list[tuple[str, int, str, str]] = []  # (link target, face, raw, written)
+    for first, last in zip(edges, edges[1:], strict=False):
+        face = next((run.face for run in block.runs if run.start <= first < run.end), 0)
+        target = next((link.target for link in block.links if link.start <= first < link.end), "")
+        raw = block.text[first:last]
+        formula = next((f for f in block.formulas if f.start == first and f.state == "set"), None)
+        if formula is not None:
+            mark = "$$" if formula.display else "$"
+            whole = (formula.start, formula.end) == (0, len(block.text))
+            text = isinstance(block, MarkdownText) and not block.kind.name.startswith("HEADING")
+            fence = "\n" if formula.display and whole and text else ""  # a block of its own
+            written = f"{mark}{fence}{formula.source}{fence}{mark}"
+            parts.append((target, 0, raw, written))
+            continue
+        written = _ESCAPED.sub(lambda hit: "\\" + hit.group(), raw)
+        if block.hard_breaks:
+            written = written.replace("\n", "\\\n")
+        at = "" if not parts or parts[-1][2].endswith("\n") else "x"  # a line start, or not
+        written = _LINE_START.sub(
+            lambda hit: hit[1] + (f"\\{hit[2]}" if hit[2] else f"{hit[3]}\\{hit[4]}"), at + written
+        )[len(at) :]
+        parts.append((target, face, raw, written))
+    out = ""
+    for target, same in itertools.groupby(parts, key=lambda part: part[0]):
+        linked = ""
+        for face, run in itertools.groupby(same, key=lambda part: part[1]):
+            chosen = list(run)
+            raw = "".join(part[2] for part in chosen)
+            pad = " " if raw[:1] == "`" or raw[-1:] == "`" else ""
+            inner = (
+                f"{(t := _ticks(raw, 1))}{pad}{raw}{pad}{t}"
+                if face in (5, 6)
+                else "".join(p[3] for p in chosen)
+            )
+            body, mark = inner.strip(" "), marks.get(face, "")
+            lead = len(inner) - len(inner.lstrip(" "))
+            linked += (
+                f"{inner[:lead]}{mark}{body}{mark}{inner[lead + len(body):]}"
+                if body and mark
+                else inner
+            )
+        if target:
+            linked = f"[{linked}]({f'<{target}>' if re.search(r'[ ()]', target) else target})"
+        out += linked
+    return out[:-2] + "\n" if block.hard_breaks and out.endswith("\\\n") else out  # no \ at the end
+
+
+def _table_markdown(block: MarkdownTable, start: int, end: int, marks: dict[int, str]) -> str:
+    rows = [*([block.header] if block.header else []), *block.rows]
+    spans = cell_spans(rows)  # type: ignore[arg-type]  # cells with a `text`, as it asks
+    hit = [
+        (number, column)
+        for number, row in enumerate(spans)
+        for column, (first, last) in enumerate(row)
+        if first < end and start < max(last, first + 1)
+    ]
+    if len(hit) < 2:  # nothing, or inside one cell
+        for number, column in hit:
+            cell, first = rows[number][column], spans[number][column][0]
+            return _inline(cell, max(start - first, 0), min(end - first, len(cell.text)), marks)
+        return ""
+
+    def line(cells: Sequence[MarkdownCell | str]) -> str:
+        done = (c if isinstance(c, str) else _inline(c, 0, len(c.text), marks) for c in cells)
+        return "| " + " | ".join(_PIPE.sub(r"\\|", c).replace("\n", "<br>") for c in done) + " |"
+
+    kept = [rows[n] for n in sorted({n for n, _ in hit}) if not (block.header and n == 0)]
+    rule = [_RULES.get(align, "---") for align in block.aligns]
+    return "\n".join(map(line, [block.header or ("",) * len(rule), rule, *kept]))
+
+
+def selection_markdown(
+    block: MarkdownBlock, start: int, end: int, theme: Theme, first_line: str = ""
+) -> str:
+    r"""
+    Characters `[start, end)` of `block`'s text, rebuilt as Markdown.
+
+    `first_line` is the first line of the block's source: its quote marks,
+    indent and list marker are the prefix, so nesting reads back as it was.
+    **The prefix is always written** (a heading's `#`s too), even when the
+    selection starts mid-block. Emphasis is told from the block's own base
+    face; code takes backticks longer than any inside; a formula is written
+    WHOLE for any part selected; syntax characters are escaped outside code
+    and formula source. Code is a fence; a table across cells is the rows it
+    touches under the header and alignment row.
+
+    Lost, as the parse keeps no record: strikethrough, images, raw HTML, link
+    titles, white-space runs, a column's unset alignment (written `:---`), an
+    ATX closing `#`, H5's bold and italic, and a code block, rule or table
+    nested in a list or quote. A refused formula is written as code, a
+    table takes paragraph marks, a monospace body face writes bold as code,
+    and a code part ending in a newline gets a blank line before the fence.
+    A selection out of a nested list reads back nested under its first piece.
+    """
+    if isinstance(block, MarkdownRule):
+        return "---"
+    if isinstance(block, MarkdownCode):
+        ticks = _ticks(block.text, 3)
+        return f"{ticks}{block.language}\n{block.text[start:end]}\n{ticks}"
+    if isinstance(block, MarkdownTable):
+        return _table_markdown(block, start, end, _marks(BlockKind.PARAGRAPH, theme))
+    body = _inline(block, start, end, _marks(block.kind, theme))
+    prefix, heading = source_prefix(first_line)[0], block.kind.name.startswith("HEADING")
+    hashes = "#" * int(block.kind.name[-1]) + " " if heading else ""
+    lead = "" if block.kind is BlockKind.CODE else prefix + hashes
+    pad = _MARKER.sub(lambda hit: " " * len(hit[0]), lead)
+    return "\n".join(
+        (lead if number == 0 else pad) + line for number, line in enumerate(body.split("\n"))
     )
 
 
