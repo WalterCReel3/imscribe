@@ -377,7 +377,9 @@ costs (0.9 of the 3.9 microseconds).
   (`imscribe.ui.bare_view.SELECTION_OWNERSHIP`, the same counter): only the
   owner answers Ctrl+C and Ctrl+A, and never while ImGui has a text input
   active. `copy_as` replaces what Ctrl+C writes; NUL goes to the clipboard as
-  `CLIPBOARD_NUL`.
+  `CLIPBOARD_NUL`. A host that does not draw a view on a frame (a virtualised
+  log, a child scrolled away) calls `handle_keys()` for it, once, in place of
+  `draw`.
 - **Links.** With `on_link`, a press and a release on the same link call it,
   a press on a link begins no selection, and the hand cursor is asked for.
   Links are drawn in the palette's `link` ink when live (`style_links`
@@ -670,6 +672,7 @@ from imscribe.ui.ownership import (
     MIN_WIDTH_PX,
     SELECTION_OWNERSHIP,
     clipboard_text,
+    key_chords,
     scroll_for,
 )
 from imscribe.ui.palette import Palette
@@ -3544,17 +3547,24 @@ class TypesetView:
         """
         from imgui_bundle import imgui
 
-        if not self.owns_selection:
-            return
-        io = imgui.get_io()
-        if io.want_text_input or not io.key_ctrl:
-            return
-        if imgui.is_key_pressed(imgui.Key.a, False):
+        select_all, copy = key_chords(imgui, self.owns_selection)
+        if select_all:
             self._selection = self._everything()
             self._all_selected = True
             self._dragging = False
-        if self._selection is not None and imgui.is_key_pressed(imgui.Key.c, False):
+        if copy and self._selection is not None:
             imgui.set_clipboard_text(clipboard_text(self._copied()))
+
+    def handle_keys(self) -> None:
+        """
+        Answer Ctrl+A and Ctrl+C on a frame this view is NOT drawn, from a host.
+
+        What `draw` does on every frame it is drawn: the same conditions (this
+        view owns the selection, ImGui wants no text input, Ctrl is held).
+        Call it once a frame for a view out of sight, a virtualised log's or a
+        scrolling child's; never as well as `draw`, which would copy twice.
+        """
+        self._handle_keys()
 
 
 def _position(position: Any) -> Position:

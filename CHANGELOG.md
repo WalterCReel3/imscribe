@@ -7,6 +7,13 @@ the first change after 0.2.0; earlier history is in `docs/status.md`,
 
 ## [Unreleased]
 
+### Added
+
+- `TypesetView.handle_keys()`: answers Ctrl+A and Ctrl+C on a frame the view
+  is not drawn, under the conditions `draw` applies (the view owns the
+  selection, no text input is active, Ctrl is held). `TypesetDiffView` already
+  had it. A host calls it once a frame in place of `draw`, never as well.
+
 ## [0.3.0] - 2026-11-30
 
 The version is the lead's choice, because the release adds public API

@@ -1,5 +1,5 @@
 """
-Shared fixtures. There are two, a guard, and which imtypeset the session runs with.
+Shared fixtures. There are three, a guard, and which imtypeset the session runs with.
 
 **Which imtypeset (`TYPESET`, set when this file is imported).** About fifty
 test files decide "the library is here" the same way, each for itself: by
@@ -138,9 +138,10 @@ import tempfile
 import textwrap
 import time
 import warnings
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -268,6 +269,29 @@ def bundled_fonts() -> Path:
     if not fonts.is_dir():
         pytest.skip(f"imgui-bundle is installed but ships no font directory at {fonts}")
     return fonts
+
+
+@pytest.fixture
+def fake_keys(monkeypatch: pytest.MonkeyPatch) -> Callable[..., list[str]]:
+    """
+    `fake_keys(ctrl=, typing=, pressed=)` puts a stand-in `imgui` in place and returns what it
+    is given to put on the clipboard; only the key `pressed` is down.
+    """
+
+    def install(*, ctrl: bool = True, typing: bool = False, pressed: str = "c") -> list[str]:
+        import imgui_bundle
+
+        clipboard: list[str] = []
+        fake = SimpleNamespace(
+            Key=SimpleNamespace(a="a", c="c"),
+            get_io=lambda: SimpleNamespace(key_ctrl=ctrl, want_text_input=typing),
+            is_key_pressed=lambda key, repeat: key == pressed,
+            set_clipboard_text=clipboard.append,
+        )
+        monkeypatch.setattr(imgui_bundle, "imgui", fake)
+        return clipboard
+
+    return install
 
 
 def close_open_imgui_frame() -> bool:

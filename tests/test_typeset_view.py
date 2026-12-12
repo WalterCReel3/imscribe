@@ -3347,3 +3347,32 @@ def test_a_stream_view_takes_columns_in_order_and_refuses_to_balance(
     assert told["columns_after_refusal_and_set"][3] is False
     assert "SetDocumentColumns" in told["first"] and told["first"][-3:] == _FRAME
     assert told["more"] == ["ReplaceDocumentBlocks", *_FRAME]
+
+
+# -- handle_keys: a host's call for a view it did not draw -------------------
+
+
+@pytest.mark.parametrize(
+    ("owns", "ctrl", "typing", "copies"),
+    [
+        (True, True, False, True),
+        (False, True, False, False),
+        (True, True, True, False),
+        (True, False, False, False),
+    ],
+)
+def test_a_host_s_handle_keys_copies_only_where_draw_would(
+    fake_keys: Any, owns: bool, ctrl: bool, typing: bool, copies: bool
+) -> None:
+    if not os.environ.get(typesetter.LIBRARY_VARIABLE):
+        pytest.skip("IMTYPESET_LIBRARY is not set: see `make test TYPESET=1`")
+    from imscribe.theme import Theme
+    from imscribe.ui.typeset_view import TypesetView
+
+    view = TypesetView("one\n\ntwo", theme=Theme.build(), copy_as=lambda _: "kept")
+    view.select(((0, 0), (0, 3)))
+    if not owns:
+        TypesetView("x", theme=Theme.build()).select(((0, 0), (0, 1)))
+    clipboard = fake_keys(ctrl=ctrl, typing=typing)
+    view.handle_keys()
+    assert clipboard == (["kept"] if copies else [])
