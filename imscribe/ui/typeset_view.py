@@ -138,9 +138,9 @@ Nothing scrolls without a drag the view owns, and a release ends it.
 `TypesetStreamView` does not follow its tail on a frame a drag scrolled the
 pane, so a drag upward from the bottom leaves it.
 
-## How it is set: code overflow, one pitch, table widths
+## How it is set: code overflow, one pitch, table widths, copy format
 
-Three choices of the view's, each a constructor argument and a `set_...`,
+Four choices of the view's, each a constructor argument and a `set_...`,
 each defaulting to what the view always did, each checked at the call.
 
 **`code_overflow`** (`CODE_OVERFLOWS`; pptmstr's P12): what becomes of a code
@@ -189,6 +189,10 @@ A table whose columns somebody STATES (`set_table_columns`, a `MarkdownTable`
 with `widths`) is not held and is exactly what was stated: the library does
 not apply a stated width to a held table (measured), so the view takes the
 flag off that one table, one `replace_blocks` when it changes.
+
+**`copy_format`** (`COPY_FORMATS`): what Ctrl+C and `copy()` write when no
+`copy_as` is set: `"text"` (the default) `selected_text()`, `"markdown"`
+`selected_markdown()`. A `copy_as` wins over both; a string only.
 
 **Where the stream and the settled view still differ** (measured 2026-10-12,
 `tests/test_typeset_host_blocks.py`): a held column is the widest its cells
@@ -376,7 +380,7 @@ costs (0.9 of the 3.9 microseconds).
 - **One selection is current across every view in the process**
   (`imscribe.ui.bare_view.SELECTION_OWNERSHIP`, the same counter): only the
   owner answers Ctrl+C and Ctrl+A, and never while ImGui has a text input
-  active. `copy_as` replaces what Ctrl+C writes; NUL goes to the clipboard as
+  active. `copy_as` replaces what Ctrl+C writes (else `copy_format`); NUL goes to the clipboard as
   `CLIPBOARD_NUL`. A host that does not draw a view on a frame (a virtualised
   log, a child scrolled away) calls `handle_keys()` for it, once, in place of
   `draw`.
@@ -684,6 +688,7 @@ if TYPE_CHECKING:  # pragma: no cover - imported for types only
 
 __all__ = [
     "CODE_OVERFLOWS",
+    "COPY_FORMATS",
     "MAX_COLUMNS",
     "TABLE_WIDTHS",
     "HostFor",
@@ -833,6 +838,9 @@ each column as wide as its widest cell wants and the table as wide as its
 columns, fitted only when that is more than the measure; what a
 `TypesetStreamView` shows of a stream that keeps what it streamed.
 """
+
+COPY_FORMATS: Final = ("text", "markdown")
+"""What Ctrl+C writes without a `copy_as` (`TypesetView.copy_format`): the text, or Markdown."""
 
 _TEXT_KINDS: Final = frozenset({KIND_PARAGRAPH, KIND_HEADING, KIND_LIST_ITEM, KIND_CODE})
 _UNSET: Final[Any] = object()
@@ -995,6 +1003,7 @@ class TypesetView:
         fixed_line_height: bool = False,
         table_widths: str = "fitted",
         autoscroll: bool = True,
+        copy_format: str = "text",
     ) -> None:
         """
         `document` is what `set_document` takes; `None` is an empty view.
@@ -1016,9 +1025,10 @@ class TypesetView:
         in the module docstring).
 
         `code_overflow` (one of `CODE_OVERFLOWS`), `fixed_line_height` and
-        `table_widths` (one of `TABLE_WIDTHS`) are "How it is set" in the
-        module docstring; each has a `set_...` to change it later. The
-        defaults are what the view has always done.
+        `table_widths` (one of `TABLE_WIDTHS`) and `copy_format` (one of
+        `COPY_FORMATS`) are "How it is set" in the module docstring; each has
+        a `set_...` to change it later. The defaults are what the view has
+        always done.
 
         `autoscroll` is "A drag past the edge scrolls" in the module
         docstring; it is the attribute of that name, which may be set later.
@@ -1039,6 +1049,7 @@ class TypesetView:
         self._overflow = _one_of(code_overflow, CODE_OVERFLOWS, "code_overflow")
         self._fixed = _flag(fixed_line_height, "fixed_line_height")
         self._table_widths = _one_of(table_widths, TABLE_WIDTHS, "table_widths")
+        self._copy_format = _one_of(copy_format, COPY_FORMATS, "copy_format")
         # The overflow the library's document was last told, and what is
         # known of how far a document whose code grows reaches: each code
         # block's right edge, and the first block whose edge is not known.
@@ -2064,6 +2075,18 @@ class TypesetView:
         return True
 
     @property
+    def copy_format(self) -> str:
+        """What Ctrl+C and `copy()` write without a `copy_as`: one of `COPY_FORMATS`."""
+        return self._copy_format
+
+    def set_copy_format(self, copy_format: str) -> bool:
+        """From the next copy on; True when it changed. A bad value raises, and changes nothing."""
+        copy_format = _one_of(copy_format, COPY_FORMATS, "copy_format")
+        changed = copy_format != self._copy_format
+        self._copy_format = copy_format
+        return changed
+
+    @property
     def fixed_line_height(self) -> bool:
         """Whether every line of a text or code block is one pitch under the last."""
         return self._fixed
@@ -2605,7 +2628,9 @@ class TypesetView:
         imgui.set_clipboard_text(clipboard_text(self._copied() if text is None else text))
 
     def _copied(self) -> str:
-        return self.copy_as(self) if self.copy_as is not None else self.selected_text()
+        if self.copy_as is not None:
+            return self.copy_as(self)
+        return self.selected_markdown() if self._copy_format == "markdown" else self.selected_text()
 
     # ------------------------------------------------------------------
     # Marks

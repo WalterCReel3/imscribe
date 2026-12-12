@@ -17,7 +17,11 @@ the first change after 0.2.0; earlier history is in `docs/status.md`,
   formatting (headings, emphasis, code, links, formulas, lists, quotes,
   tables). A block selected whole is its source lines verbatim; a part is
   written anew by `imscribe.typeset_markdown.selection_markdown`, whose
-  docstring lists what is lost. Ctrl+C and `selected_text()` are unchanged.
+  docstring lists what is lost. `selected_text()` is unchanged.
+- `copy_format` on `TypesetView` and `TypesetStreamView` (`COPY_FORMATS`,
+  `set_copy_format`): `"markdown"` makes Ctrl+C and `copy()` write
+  `selected_markdown()`. The default `"text"` writes what it always did, and
+  a host's `copy_as` wins over both.
 
 ## [0.3.0] - 2026-11-30
 
