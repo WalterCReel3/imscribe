@@ -14,7 +14,7 @@ Python layer over it: it reads the markdown, describes it to the library, and
 is the views. There is no other renderer in it: where imtypeset is not
 installed a view draws nothing and says why.
 
-This is `0.3.0` (`0.2.0` was the first full release, `0.2.0b1` the beta before it):
+This is `0.4.0` (`0.2.0` was the first full release, `0.2.0b1` the beta before it):
 
 ```
 pip install imscribe

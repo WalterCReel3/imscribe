@@ -7,6 +7,12 @@ the first change after 0.2.0; earlier history is in `docs/status.md`,
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-13
+
+The version is the lead's choice, because the release adds public API
+(`handle_keys`, `selected_markdown` and `copy_format`); it stays reversible
+until the tag `v0.4.0` is pushed.
+
 ### Added
 
 - `TypesetView.handle_keys()`: answers Ctrl+A and Ctrl+C on a frame the view
