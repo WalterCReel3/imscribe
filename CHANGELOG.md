@@ -7,6 +7,38 @@ the first change after 0.2.0; earlier history is in `docs/status.md`,
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-13
+
+The version is the lead's choice, because the release adds public API
+(`handle_keys`, `selected_markdown` and `copy_format`); it stays reversible
+until the tag `v0.4.0` is pushed.
+
+### Added
+
+- `TypesetView.handle_keys()`: answers Ctrl+A and Ctrl+C on a frame the view
+  is not drawn, under the conditions `draw` applies (the view owns the
+  selection, no text input is active, Ctrl is held). `TypesetDiffView` already
+  had it. A host calls it once a frame in place of `draw`, never as well.
+- `TypesetView.selected_markdown()`: the selection as Markdown that keeps its
+  formatting (headings, emphasis, code, links, formulas, lists, quotes,
+  tables). A block selected whole is its source lines verbatim; a part is
+  written anew by `imscribe.typeset_markdown.selection_markdown`, whose
+  docstring lists what is lost. `selected_text()` is unchanged.
+- `copy_format` on `TypesetView` and `TypesetStreamView` (`COPY_FORMATS`,
+  `set_copy_format`): `"markdown"` makes Ctrl+C and `copy()` write
+  `selected_markdown()`. The default `"text"` writes what it always did, and
+  a host's `copy_as` wins over both.
+
+### Fixed
+
+- The documented hang of a wrapped code line (`code_overflow="wrap"`) said "two
+  ems" without saying whose. Measured at imtypeset 0.4.3: two ems of the
+  theme's body (paragraph) size, rounded to a whole number of the code face's
+  cells, so the code face's size does enter, only through the cell. With the
+  code face's em the body's em that is 4 cells, two of its own ems; at a code
+  em 1.5 times the body's, 3 cells (1.5 of its ems; 16 and 24 em units). The
+  leading and the measure do not enter. Documentation and a test only.
+
 ## [0.3.0] - 2026-11-30
 
 The version is the lead's choice, because the release adds public API

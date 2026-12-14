@@ -138,14 +138,17 @@ Nothing scrolls without a drag the view owns, and a release ends it.
 `TypesetStreamView` does not follow its tail on a frame a drag scrolled the
 pane, so a drag upward from the bottom leaves it.
 
-## How it is set: code overflow, one pitch, table widths
+## How it is set: code overflow, one pitch, table widths, copy format
 
-Three choices of the view's, each a constructor argument and a `set_...`,
+Four choices of the view's, each a constructor argument and a `set_...`,
 each defaulting to what the view always did, each checked at the call.
 
 **`code_overflow`** (`CODE_OVERFLOWS`; pptmstr's P12): what becomes of a code
 line longer than the measure. `"wrap"` (the default) continues it on further
-lines hung by two ems; `"clip"` cuts it at the measure when drawn (a copy
+lines hung by two ems of the theme's body (paragraph) size, rounded to a whole
+number of the code face's cells (`tests/test_host_requests_2.py`): 4 cells,
+two of its own ems, where the code face's em is the body's, another count of
+cells where it is not; `"clip"` cuts it at the measure when drawn (a copy
 has all of it); `"grow"` lets it run on. Under `"grow"` prose is still
 broken at the measure (`column_width`), and the view CLAIMS its content's
 width (`content_width`, which is `width`): in a child window with
@@ -189,6 +192,10 @@ A table whose columns somebody STATES (`set_table_columns`, a `MarkdownTable`
 with `widths`) is not held and is exactly what was stated: the library does
 not apply a stated width to a held table (measured), so the view takes the
 flag off that one table, one `replace_blocks` when it changes.
+
+**`copy_format`** (`COPY_FORMATS`): what Ctrl+C and `copy()` write when no
+`copy_as` is set: `"text"` (the default) `selected_text()`, `"markdown"`
+`selected_markdown()`. A `copy_as` wins over both; a string only.
 
 **Where the stream and the settled view still differ** (measured 2026-10-12,
 `tests/test_typeset_host_blocks.py`): a held column is the widest its cells
@@ -376,8 +383,10 @@ costs (0.9 of the 3.9 microseconds).
 - **One selection is current across every view in the process**
   (`imscribe.ui.bare_view.SELECTION_OWNERSHIP`, the same counter): only the
   owner answers Ctrl+C and Ctrl+A, and never while ImGui has a text input
-  active. `copy_as` replaces what Ctrl+C writes; NUL goes to the clipboard as
-  `CLIPBOARD_NUL`.
+  active. `copy_as` replaces what Ctrl+C writes (else `copy_format`); NUL goes to the clipboard as
+  `CLIPBOARD_NUL`. A host that does not draw a view on a frame (a virtualised
+  log, a child scrolled away) calls `handle_keys()` for it, once, in place of
+  `draw`.
 - **Links.** With `on_link`, a press and a release on the same link call it,
   a press on a link begins no selection, and the hand cursor is asked for.
   Links are drawn in the palette's `link` ink when live (`style_links`
@@ -651,7 +660,7 @@ from imscribe.description import (
     settled,
     unencodable_count,
 )
-from imscribe.markdown_rules import BlockSource
+from imscribe.markdown_rules import BlockSource, SourceSpan
 from imscribe.primitives import px_from_sp
 from imscribe.theme import BlockKind, BlockStyle
 from imscribe.typeset_markdown import (
@@ -670,6 +679,7 @@ from imscribe.ui.ownership import (
     MIN_WIDTH_PX,
     SELECTION_OWNERSHIP,
     clipboard_text,
+    key_chords,
     scroll_for,
 )
 from imscribe.ui.palette import Palette
@@ -681,6 +691,7 @@ if TYPE_CHECKING:  # pragma: no cover - imported for types only
 
 __all__ = [
     "CODE_OVERFLOWS",
+    "COPY_FORMATS",
     "MAX_COLUMNS",
     "TABLE_WIDTHS",
     "HostFor",
@@ -815,7 +826,8 @@ CODE_OVERFLOWS: Final = ("wrap", "clip", "grow")
 """
 What a view can do with a code line longer than the measure (`TypesetView.code_overflow`).
 
-`"wrap"`, the default: it continues on further lines, hung by two ems.
+`"wrap"`, the default: it continues on further lines, hung by two ems of the
+theme's body em, in whole cells of the code face (4 where its em is the body's).
 `"clip"`: it is cut at the measure when drawn, and a copy has all of it.
 `"grow"`: it runs on, the view claims its content's width and the host's
 window scrolls sideways. The library's `ImTypesetCodeOverflow_`, by name.
@@ -830,6 +842,9 @@ each column as wide as its widest cell wants and the table as wide as its
 columns, fitted only when that is more than the measure; what a
 `TypesetStreamView` shows of a stream that keeps what it streamed.
 """
+
+COPY_FORMATS: Final = ("text", "markdown")
+"""What Ctrl+C writes without a `copy_as` (`TypesetView.copy_format`): the text, or Markdown."""
 
 _TEXT_KINDS: Final = frozenset({KIND_PARAGRAPH, KIND_HEADING, KIND_LIST_ITEM, KIND_CODE})
 _UNSET: Final[Any] = object()
@@ -992,6 +1007,7 @@ class TypesetView:
         fixed_line_height: bool = False,
         table_widths: str = "fitted",
         autoscroll: bool = True,
+        copy_format: str = "text",
     ) -> None:
         """
         `document` is what `set_document` takes; `None` is an empty view.
@@ -1013,9 +1029,10 @@ class TypesetView:
         in the module docstring).
 
         `code_overflow` (one of `CODE_OVERFLOWS`), `fixed_line_height` and
-        `table_widths` (one of `TABLE_WIDTHS`) are "How it is set" in the
-        module docstring; each has a `set_...` to change it later. The
-        defaults are what the view has always done.
+        `table_widths` (one of `TABLE_WIDTHS`) and `copy_format` (one of
+        `COPY_FORMATS`) are "How it is set" in the module docstring; each has
+        a `set_...` to change it later. The defaults are what the view has
+        always done.
 
         `autoscroll` is "A drag past the edge scrolls" in the module
         docstring; it is the attribute of that name, which may be set later.
@@ -1036,6 +1053,7 @@ class TypesetView:
         self._overflow = _one_of(code_overflow, CODE_OVERFLOWS, "code_overflow")
         self._fixed = _flag(fixed_line_height, "fixed_line_height")
         self._table_widths = _one_of(table_widths, TABLE_WIDTHS, "table_widths")
+        self._copy_format = _one_of(copy_format, COPY_FORMATS, "copy_format")
         # The overflow the library's document was last told, and what is
         # known of how far a document whose code grows reaches: each code
         # block's right edge, and the first block whose edge is not known.
@@ -2061,6 +2079,18 @@ class TypesetView:
         return True
 
     @property
+    def copy_format(self) -> str:
+        """What Ctrl+C and `copy()` write without a `copy_as`: one of `COPY_FORMATS`."""
+        return self._copy_format
+
+    def set_copy_format(self, copy_format: str) -> bool:
+        """From the next copy on; True when it changed. A bad value raises, and changes nothing."""
+        copy_format = _one_of(copy_format, COPY_FORMATS, "copy_format")
+        changed = copy_format != self._copy_format
+        self._copy_format = copy_format
+        return changed
+
+    @property
     def fixed_line_height(self) -> bool:
         """Whether every line of a text or code block is one pitch under the last."""
         return self._fixed
@@ -2340,24 +2370,67 @@ class TypesetView:
         text = self.source if source is None else source
         if text is None:
             return ""
-        spans = []
+        spans: list[SourceSpan] = []
         for block in self.selected_blocks():
             where = self.source_of(block)
             if where is not None and where.span not in spans:
                 spans.append(where.span)
-        spans.sort(key=lambda span: span.line_start)
-        pieces: list[str] = []
-        previous_end: int | None = None
-        for span in spans:
-            if previous_end is not None and span.line_start < previous_end:
-                continue
-            if pieces and previous_end is not None and span.line_start > previous_end:
-                if not pieces[-1].endswith("\n"):
-                    pieces.append("\n")
-                pieces.append("\n")
-            pieces.append(span.of(text))
-            previous_end = span.line_end
-        return "".join(pieces)
+        return _in_source_order(
+            (span, span.of(text)) for span in sorted(spans, key=lambda span: span.line_start)
+        )
+
+    def selected_markdown(self) -> str:
+        """
+        The selection as Markdown that keeps its formatting; `""` with none.
+
+        A block taken whole is its source lines verbatim; any other is written
+        anew by `imscribe.typeset_markdown.selection_markdown` (what it keeps
+        and loses is said there). When the first piece sits in a list or a
+        quote, its container's indent is taken off every piece inside the
+        same container, whole or not; a whole top-level block, indented code
+        included, is verbatim. A view with no source text (given blocks, a
+        `Description`) answers `selected_text()`. A reference link keeps no
+        definition, and a CRLF source is not made LF.
+        """
+        if self._selection is None:
+            return ""
+        chosen, text = self.selected_blocks(), self.source
+        spans: list[Any] = [getattr(self.source_of(at), "span", None) for at in chosen]
+        if text is None or None in spans:
+            return self.selected_text()
+        (first, begin), (last, finish) = self._selection
+        pieces: list[tuple[SourceSpan, str]] = []
+        strip: Callable[[str], str | None] | None = None  # the first piece's container
+        for at, span in zip(chosen, spans, strict=True):
+            block: Any = self._blocks[at]
+            size = len(self._texts[at])
+            start, end = (begin if at == first else 0), (finish if at == last else size)
+            info = isinstance(block, MarkdownText) and block.kind is BlockKind.CODE
+            if info and at + 1 in chosen:
+                continue  # the code block after it writes the fence
+            whole = start <= 0 and end >= size and not info
+            if not whole and isinstance(block, MarkdownText) and block.text != self._texts[at]:
+                block = text_as_set(block)
+            first_line = span.of(text).split("\n", 1)[0]
+            piece = (
+                span.of(text)
+                if whole
+                else _markdown.selection_markdown(block, start, end, self.theme, first_line)
+            )
+            if not pieces:
+                # In a list or quote as parsed, not as styled: a theme may indent neither.
+                deep = block.left_indent > block.style.left_indent
+                kind = getattr(block, "kind", None)
+                item = kind in (BlockKind.BULLET_ITEM, BlockKind.ORDERED_ITEM)
+                inside = deep or item or getattr(block, "quote_depth", 0)
+                code = isinstance(block, _markdown.MarkdownCode)
+                strip = _markdown.source_prefix(first_line if inside else "", code)[1]
+            if strip is not None and (cut := strip(piece)) is not None:
+                piece = cut
+            else:
+                strip = None  # the container ended
+            pieces.append((span, piece))
+        return _in_source_order(pieces)
 
     @property
     def native_document(self) -> Any:
@@ -2559,7 +2632,9 @@ class TypesetView:
         imgui.set_clipboard_text(clipboard_text(self._copied() if text is None else text))
 
     def _copied(self) -> str:
-        return self.copy_as(self) if self.copy_as is not None else self.selected_text()
+        if self.copy_as is not None:
+            return self.copy_as(self)
+        return self.selected_markdown() if self._copy_format == "markdown" else self.selected_text()
 
     # ------------------------------------------------------------------
     # Marks
@@ -3544,17 +3619,36 @@ class TypesetView:
         """
         from imgui_bundle import imgui
 
-        if not self.owns_selection:
-            return
-        io = imgui.get_io()
-        if io.want_text_input or not io.key_ctrl:
-            return
-        if imgui.is_key_pressed(imgui.Key.a, False):
+        select_all, copy = key_chords(imgui, self.owns_selection)
+        if select_all:
             self._selection = self._everything()
             self._all_selected = True
             self._dragging = False
-        if self._selection is not None and imgui.is_key_pressed(imgui.Key.c, False):
+        if copy and self._selection is not None:
             imgui.set_clipboard_text(clipboard_text(self._copied()))
+
+    def handle_keys(self) -> None:
+        """
+        Answer Ctrl+A and Ctrl+C on a frame this view is NOT drawn, from a host.
+
+        What `draw` does on every frame it is drawn: the same conditions (this
+        view owns the selection, ImGui wants no text input, Ctrl is held).
+        Call it once a frame for a view out of sight, a virtualised log's or a
+        scrolling child's; never as well as `draw`, which would copy twice.
+        """
+        self._handle_keys()
+
+
+def _in_source_order(pieces: Iterable[tuple[SourceSpan, str]]) -> str:
+    """The pieces as the source lays them out: lines that touch stay so, a gap is one blank line."""
+    out, end = "", None
+    for span, piece in pieces:
+        if end is not None:
+            if span.line_start < end:
+                continue
+            out += ("" if out.endswith("\n") else "\n") + ("\n" if span.line_start > end else "")
+        out, end = out + piece, span.line_end
+    return out
 
 
 def _position(position: Any) -> Position:

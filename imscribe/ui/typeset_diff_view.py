@@ -344,7 +344,7 @@ from imscribe.diff import (
     tokenize,
 )
 from imscribe.ui.autoscroll import clamp_to_window, edge_scroll, scroll_toward
-from imscribe.ui.ownership import SELECTION_OWNERSHIP, clipboard_text
+from imscribe.ui.ownership import SELECTION_OWNERSHIP, clipboard_text, key_chords
 from imscribe.ui.palette import DEFAULT_PALETTE, Palette
 from imscribe.ui.typeset_view import TypesetUnavailable, library_failed, raise_failed
 
@@ -3045,19 +3045,14 @@ class TypesetDiffView(DiffRows):
 
     def _handle_keys(self, imgui: Any) -> None:
         """Ctrl+C and Ctrl+A, for the view that owns the selection and no text input."""
-        if not self.owns_selection:
-            return
-        io = imgui.get_io()
-        if io.want_text_input or not io.key_ctrl:
-            return
-        if imgui.is_key_pressed(imgui.Key.a, False):
+        select_all, copy = key_chords(imgui, self.owns_selection)
+        if select_all:
             self._dragging = False
             self._select_all(None)
-        if imgui.is_key_pressed(imgui.Key.c, False) and self._selection is not None:
-            if self._selection[0] != self._selection[1]:
-                copied = self._copied()
-                if copied:  # nothing to copy: what the clipboard holds stays
-                    imgui.set_clipboard_text(clipboard_text(copied))
+        if copy and self._selection is not None and self._selection[0] != self._selection[1]:
+            copied = self._copied()
+            if copied:  # nothing to copy: what the clipboard holds stays
+                imgui.set_clipboard_text(clipboard_text(copied))
 
     def handle_keys(self) -> None:
         """Answer Ctrl+C and Ctrl+A on a frame this view is not drawn; never as well as `draw`."""

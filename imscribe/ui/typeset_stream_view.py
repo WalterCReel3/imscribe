@@ -144,8 +144,8 @@ everything, as in `TypesetView`.
 - `set_document` and `set_theme` are refused: the stream is the document,
   and its theme is the one its blocks are built with. So are its reader
   options (`MarkdownStream(..., reader=...)`): the view is given none.
-- `code_overflow` and `fixed_line_height` are `TypesetView`'s, as
-  constructor arguments and setters. `table_widths` is not: a stream's
+- `code_overflow`, `fixed_line_height` and `copy_format` are `TypesetView`'s,
+  as constructor arguments and setters. `table_widths` is not: a stream's
   tables are sized by its policy (the section above), and
   `set_table_widths` is refused. A stream whose blocks hold something that
   is no block raises `TypeError` at the `sync` that meets it.
@@ -303,6 +303,7 @@ class TypesetStreamView(TypesetView):
         code_overflow: str = "wrap",
         fixed_line_height: bool = False,
         autoscroll: bool = True,
+        copy_format: str = "text",
     ) -> None:
         """
         `stream` is an `imscribe.typeset_markdown.MarkdownStream`: it is read
@@ -329,6 +330,7 @@ class TypesetStreamView(TypesetView):
             code_overflow=code_overflow,
             fixed_line_height=fixed_line_height,
             autoscroll=autoscroll,
+            copy_format=copy_format,
         )
         self.stream = stream
         self.follow = follow

@@ -1,8 +1,9 @@
 r"""
-What the views share that is not layout: whose selection is current, and four small things.
+What the views share that is not layout: whose selection is current, and five small things.
 
 `SelectionOwnership` and the one `SELECTION_OWNERSHIP` counter of the process;
-`MIN_WIDTH_PX`; `clipboard_text` and `CLIPBOARD_NUL`; `scroll_for`; and the two
+`MIN_WIDTH_PX`; `clipboard_text` and `CLIPBOARD_NUL`; `key_chords`, the one key
+rule of `TypesetView` and `TypesetDiffView`; `scroll_for`; and the two
 numbers a pane follows a growing document's tail by, `FAR_PX` and
 `AT_BOTTOM_PX`. **This module imports nothing of imscribe**, so a view that
 sets its text some other way (`imscribe.ui.typeset_view`) takes its turns on
@@ -21,6 +22,7 @@ takes them from here.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any
 
 from imscribe.description import encodable
 
@@ -32,6 +34,7 @@ __all__ = [
     "SELECTION_OWNERSHIP",
     "SelectionOwnership",
     "clipboard_text",
+    "key_chords",
     "scroll_for",
 ]
 
@@ -123,6 +126,24 @@ def clipboard_text(text: str) -> str:
     """
     text = encodable(text)
     return text.replace("\0", CLIPBOARD_NUL) if "\0" in text else text
+
+
+def key_chords(imgui: Any, owns: bool) -> tuple[bool, bool]:
+    """
+    (Ctrl+A, Ctrl+C) pressed this frame, for a view that `owns` the selection.
+
+    Both are `False` unless it does, Ctrl is held and no text input is active:
+    the one rule of `TypesetView` and `TypesetDiffView`, which differ only in
+    what they do with the chord.
+    """
+    if not owns:
+        return False, False
+    io = imgui.get_io()
+    if io.want_text_input or not io.key_ctrl:
+        return False, False
+    return bool(imgui.is_key_pressed(imgui.Key.a, False)), bool(
+        imgui.is_key_pressed(imgui.Key.c, False)
+    )
 
 
 def scroll_for(

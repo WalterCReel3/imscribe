@@ -243,7 +243,7 @@ if TYPE_CHECKING:  # pragma: no cover - for type checkers; see the module docstr
     from imscribe.ui.typeset_stream_view import TypesetStreamView
     from imscribe.ui.typeset_view import Hosted, HostFor, SetLine, TypesetUnavailable, TypesetView
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 """
 This imscribe's version, as a host reads it at run time.
 
@@ -277,6 +277,9 @@ What the number says (an agent's decision, 2026-10-12; `docs/decisions.md`):
   and changes a default: a drag past the edge of the window a view is drawn in
   now scrolls it. The lead's choice of the number, reversible until a tag is
   pushed; `CHANGELOG.md` has the list.
+- `0.4.0` (2026-12-13) adds public API (`TypesetView.handle_keys`,
+  `TypesetView.selected_markdown`, `copy_format`). The lead's choice of the
+  number, reversible until a tag is pushed; `CHANGELOG.md` has the list.
 
 Not in `__all__`: it is not one of the names of the surface, and
 `from imscribe import *` does not need it.
