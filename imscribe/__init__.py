@@ -246,7 +246,7 @@ if TYPE_CHECKING:  # pragma: no cover - for type checkers; see the module docstr
     from imscribe.ui.typeset_stream_view import TypesetStreamView
     from imscribe.ui.typeset_view import Hosted, HostFor, SetLine, TypesetUnavailable, TypesetView
 
-__version__ = "0.4.0"
+__version__ = "0.5.0"
 """
 This imscribe's version, as a host reads it at run time.
 
@@ -283,6 +283,12 @@ What the number says (an agent's decision, 2026-10-12; `docs/decisions.md`):
 - `0.4.0` (2026-12-13) adds public API (`TypesetView.handle_keys`,
   `TypesetView.selected_markdown`, `copy_format`). The lead's choice of the
   number, reversible until a tag is pushed; `CHANGELOG.md` has the list.
+- `0.5.0` (made 2026-12-30; not released until the owner pushes the tag) adds
+  public API (`CopySource`, `TypesetView.set_document(copy_source=)`, a
+  `reader` argument of `selection_markdown`, and `copy_whole` / `copy_lead`
+  read from a stream) and fixes three faults of 0.4.0's Markdown copy. The
+  lead's choice of the number, reversible until a tag is pushed; `CHANGELOG.md`
+  has the list.
 
 Not in `__all__`: it is not one of the names of the surface, and
 `from imscribe import *` does not need it.

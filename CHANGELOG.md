@@ -7,6 +7,83 @@ the first change after 0.2.0; earlier history is in `docs/status.md`,
 
 ## [Unreleased]
 
+## [0.5.0] - unreleased
+
+The version is the lead's choice, because the release adds public API
+(`CopySource`, `copy_source=`, a `selection_markdown` argument, two stream
+attributes); it stays reversible until the tag `v0.5.0` is pushed, and **the
+tag is the owner's to push**. Nothing here is on PyPI. `requires_dist` is as
+in 0.4.0 (the imgui-bundle and imtypeset pins do not move: nothing here
+touches drawing).
+
+### Added
+
+- `imscribe.typeset_markdown.CopySource` (also `imscribe.CopySource`): the
+  Markdown a view of blocks a host made is copied from. `text` is the
+  Markdown, `sources[i]` is block `i`'s `BlockSource` in it or `None`, `whole`
+  names blocks a copy always takes as their span's text, and `lead[i]` is how
+  many characters at the start of block `i`'s text the host added (a caption
+  before a code block's lines). A frozen value; its sequences are copied.
+- `TypesetView.set_document(blocks, copy_source=CopySource(...))`. The map is
+  for copying only: `selected_markdown()` and `selected_source()` read it and
+  nothing else does (`source`, `source_of`, `block_source`, `host_for` and
+  `TypesetDiffFences`, and a theme change are as they were). **Every
+  `set_document` replaces it**, with the one given or with none, even for
+  blocks that are the ones on show; `set_theme(theme, document)` drops it. A
+  wrong one (`TypeError`: not a `CopySource`, or given with a string or a
+  `Description`; `ValueError`: `sources` not as long as the blocks, a `whole`
+  or `lead` number that is no block's, a negative `lead`) is refused with the
+  view as it was.
+- `selection_markdown(..., reader=None)`: the `ReaderOptions` the block was
+  read with. `TypesetView` passes its `reader` and `TypesetStreamView` its
+  stream's.
+- `TypesetStreamView` reads `copy_whole` and `copy_lead` from its stream,
+  where the stream has them (the same meanings as `CopySource.whole` and
+  `.lead`), at each copy.
+- The same per-block rules for every view, with or without a map: a hosted
+  block, a block that is not exactly one of the four block types (a host's
+  subclass), and a block in `whole` are copied as their span's text, whole or
+  not; a block with no span is its selected text, a blank line from its
+  neighbours, and no longer sends the whole copy to `selected_text()` (a copy
+  in which no chosen block has a span still does).
+
+### Fixed
+
+- A partial selection of a hosted block copied a slice of the block hidden
+  behind its widget (`"```mermaid\nph TD\n```"` for a widget whose text was
+  the whole fence); it now copies the block's span verbatim.
+- `selected_markdown()` ignored the view's reader options. With
+  `backslashes_as_written` a backslash the reader had set was written twice
+  more (`C:\_work` came out as `C:\\\_work`), and with
+  `show_link_destinations` a link's destination was written twice (`[site
+  (http://a.b/c)](http://a.b/c)`); a link's title, shown in that
+  destination, was lost. Both are written as the reader showed them now.
+- Blocks handed again with other source spans kept the old spans, because
+  `set_document` puts back what it knew of the source when the blocks are
+  equal. Fixed for the copy map only: it is replaced at every call. What
+  `source_of` answers for blocks handed with `sources` is unchanged, since
+  changing it would move `source_of`, which hosts read.
+
+### Unchanged
+
+- A view given a Markdown string: `selected_markdown()` writes what it wrote
+  (750 random selections of three sources compared with 0.4.0, byte for byte),
+  except where a reader option or a hosted block is involved (above).
+- A view given blocks and no map, a `Description` view, the default
+  `copy_format="text"` and a host's `copy_as` winning over both formats.
+- `copy_format="markdown"` writes Markdown that reads back as the same text,
+  so a character that marks something is still escaped (`1\.`, `a\_b`);
+  `"text"` is for a plain-text target.
+
+### Documented
+
+- `imscribe.typeset_markdown.selection_markdown` has been public since 0.4.0
+  (it is in that module's `__all__`, and 0.4.0's notes name it).
+  `source_prefix`, which it and `selected_markdown()` use to read a source
+  line's quote marks and list marker, is a public name of that module too but
+  is not in its `__all__`; 0.4.0's notes left it out. Neither is in
+  `imscribe.__all__`: a host reaches them by the module's path.
+
 ## [0.4.0] - 2026-12-13
 
 The version is the lead's choice, because the release adds public API
