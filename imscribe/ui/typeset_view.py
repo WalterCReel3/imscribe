@@ -66,9 +66,14 @@ and moves each part's spans, `SourceSpan.shifted`), `sources[i]` is block
 `i`'s `BlockSource` in it or `None`, `whole` the blocks a copy always takes as
 their span's text, and `lead[i]` the number of characters at the start of
 block `i`'s text that the host added (a caption before code): not copied, not
-counted in the selection. The map is not `source` and `source_of` (they stay
-`None` for blocks, and nothing reads the blocks from it again: no theme change,
-no `host_for`, no `TypesetDiffFences`), and **every `set_document` replaces
+counted in the selection. A block that stands for a source another block has
+(a caption block before the fence's code) takes the same span **and** is put in
+`whole`. Give the view the `reader=` the blocks were parsed with, or a part of a
+block is escaped as for CommonMark. The map is not `source` and `source_of`
+(`source` stays `None` for blocks; `source_of` answers what the blocks' own
+`sources` attribute says, as it did; nothing reads the blocks from it again: no
+theme change, no `host_for`, no `TypesetDiffFences`), and **every
+`set_document` replaces
 it**, the same blocks again included. Copy rules, for a view with a map and for
 a string-fed view alike: a hosted block, a host's subclass of a block type, and
 a block in `whole` are copied as their span's text however little of them is
@@ -1267,6 +1272,14 @@ class TypesetView:
         included, is as it was. What `source_of` answers for blocks handed
         with a `sources` attribute is not changed by this: a call that hands
         the same blocks again keeps the map `source_of` had.
+
+        **Give the view `reader=`** (`TypesetView(..., reader=R)`, or this
+        call's `reader=`): the same `ReaderOptions` the blocks were parsed
+        with. A copy of part of a block applies the reader's
+        `backslashes_as_written` and `show_link_destinations` from the
+        **view's** `reader`, so a block view built without it escapes as for
+        CommonMark (`C:\\_work` comes out as
+        `C:\\\\\\_work`).
         """
         if copy_source is not None:
             _check_copy_source(copy_source, document)
@@ -2490,7 +2503,8 @@ class TypesetView:
             size = len(self._texts[at])
             start, end = (begin if at == first else 0), (finish if at == last else size)
             if span is None:
-                pieces.append((None, self._texts[at][start:end]))
+                if start < end:  # a block with nothing in it adds no blank line
+                    pieces.append((None, self._texts[at][start:end]))
                 strip = None  # not a part of the source: the container ended
                 continue
             info = isinstance(block, MarkdownText) and block.kind is BlockKind.CODE

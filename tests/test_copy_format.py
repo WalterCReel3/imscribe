@@ -60,10 +60,12 @@ def test_a_view_of_blocks_with_a_copy_source_writes_the_chosen_format_too(
     view.handle_keys()
     assert clipboard == [want, want]
     # A part of it, through the same two paths, is Markdown and not the whole block.
+    longer = parse_markdown("**bold**", THEME)
+    view.set_document(longer.blocks, copy_source=CopySource("**bold**", longer.sources))
     view.set_copy_format("markdown")
     view.copy_as = None
-    view.select(((0, 0), (0, 1)))
+    view.select(((0, 1), (0, 3)))  # "ol", of "bold"
     clipboard.clear()
     view.copy()
     view.handle_keys()
-    assert clipboard == ["**b**", "**b**"]
+    assert clipboard == ["**ol**", "**ol**"]

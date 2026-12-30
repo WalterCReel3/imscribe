@@ -33,7 +33,12 @@ touches drawing).
   wrong one (`TypeError`: not a `CopySource`, or given with a string or a
   `Description`; `ValueError`: `sources` not as long as the blocks, a `whole`
   or `lead` number that is no block's, a negative `lead`) is refused with the
-  view as it was.
+  view as it was. **Give the view the `reader=` its blocks were parsed
+  with** (`TypesetView(..., reader=R)` or `set_document(reader=R)`): the
+  reader-aware copy reads the view's reader, and a view without it escapes as
+  for CommonMark. A block that stands for a source another block has (a
+  caption block before the fence's code) takes the same span **and** goes in
+  `whole`.
 - `selection_markdown(..., reader=None)`: the `ReaderOptions` the block was
   read with. `TypesetView` passes its `reader` and `TypesetStreamView` its
   stream's.
@@ -57,7 +62,10 @@ touches drawing).
   more (`C:\_work` came out as `C:\\\_work`), and with
   `show_link_destinations` a link's destination was written twice (`[site
   (http://a.b/c)](http://a.b/c)`); a link's title, shown in that
-  destination, was lost. Both are written as the reader showed them now.
+  destination, was lost. Both are written as the reader showed them now. That
+  holds for a link whose text has a parenthesis (`[f(x) docs](http://a.b)`),
+  for a second link to a target with its own title, and for a backslash that
+  ends a line (one backslash and the break, not two backslashes).
 - Blocks handed again with other source spans kept the old spans, because
   `set_document` puts back what it knew of the source when the blocks are
   equal. Fixed for the copy map only: it is replaced at every call. What
@@ -67,7 +75,8 @@ touches drawing).
 ### Unchanged
 
 - A view given a Markdown string: `selected_markdown()` writes what it wrote
-  (750 random selections of three sources compared with 0.4.0, byte for byte),
+  (750 random selections of three sources, compared with 0.4.0 byte for byte
+  by a throwaway script when this was made; it is not kept in the tree),
   except where a reader option or a hosted block is involved (above).
 - A view given blocks and no map, a `Description` view, the default
   `copy_format="text"` and a host's `copy_as` winning over both formats.

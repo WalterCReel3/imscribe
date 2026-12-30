@@ -1838,6 +1838,41 @@ base (`# alpha **bold** *it*` selected in part gave `# pha *bold* it en`).
 `block.style` would fix it and would change `selection_markdown` for string-fed
 views too, so it is the lead's and the operator's to say.
 
+### What a host must do, and what is not covered
+
+**A block view needs `reader=`.** A host builds its blocks with
+`parse_markdown(..., reader=R)` and sets them on a view that did not read them,
+so the view's `reader` is not the one the blocks were read with. The
+reader-aware copy (`backslashes_as_written`, `show_link_destinations`) uses the
+**view's** `reader`: build the view with `TypesetView(..., reader=R)`, the same
+`ReaderOptions` its blocks were parsed with (a stream view takes it from its
+stream). Without it a partial copy is escaped as for CommonMark: `C:\_work`
+selected in part is written `C:\\\_work`, which is the defect this release
+fixes for a view that has the options. `CopySource`'s and `set_document`'s
+docstrings say so.
+
+Known limits, found by the review and not changed (each is a few lines of a
+different design, or an edge no host builds):
+
+- A captioned fence with no code (text `"python\n"`, `lead = size`) is never
+  copied, even when all of it is selected: a selection wholly inside the lead
+  copies nothing, and the empty fence has nothing else.
+- `lead[i]` counts characters of the text **as the view holds it**
+  (`view.texts[i]`, white space collapsed as `text_as_set` does), not of the
+  block's `text` when the two differ.
+- A host's `host_for` that raises inside `set_document` leaves the block list
+  changed and the copy map the one before; the map is stored only when the call
+  returns. Set the blocks again, with their map, after a raise.
+- A block with no span is copied as its text unescaped, so `a *note*` turns
+  italic when pasted; a `MarkdownRule` with no span copies as nothing, not `---`.
+- Parts of a cross-part copy are joined by what the spans give: a host that
+  joins part texts with one newline (not a blank line) gets one paragraph.
+- A backslash that ends a code span or a formula source is paired with the
+  escape after it when `backslashes_as_written` pairs backslashes over the
+  whole block text: an extra backslash on read-back, in a case that needs both.
+- A link with no text keeps its destination as text (`[](http://a.b)` is shown
+  as `(http://a.b)` and written `[(http://a.b)](http://a.b)`).
+
 ### The lead's first design, and why it was dropped
 
 The first design (before the ask arrived) was a public `BlockMarkdown(text,
@@ -1858,7 +1893,13 @@ dropped, nothing of it was committed or ships. pptmstr's shape won:
   alternative (a), and every one of its objections applies. The map had to be
   copy only;
 - `""` (omission) and per-block texts are not adopted: a host marks a duplicate
-  block with the same span (an already-written span is skipped) or with `None`.
+  block with **the same span AND puts it in `whole`** (the ask's section 4: "the
+  fence span, marked whole"), or gives it `None`. The same span alone is not
+  enough: an already-written span is skipped, so a duplicate that comes first
+  and is cut by the selection writes a fragment of itself as the fence, and the
+  block with the real code is then the one skipped. `tests/test_copy_source.py`,
+  `test_a_fence_split_in_two_blocks_is_given_once_whole_when_both_are_in_whole`,
+  holds both halves.
 
 ### Alternatives rejected
 
@@ -1890,12 +1931,20 @@ dropped, nothing of it was committed or ships. pptmstr's shape won:
 
 ### The version
 
-**0.5.0, not 0.4.1.** It adds public API (a type, a keyword of `set_document`,
-a keyword of `selection_markdown`, two attributes a stream may have), as 0.4.0
-did, and the middle number is what changes for that before 1.0
-(`imscribe/__init__.py`'s version history). The three fixes ride along. The
-number is the lead's choice, and reversible until the tag is pushed; **the tag
-`v0.5.0` is the owner's to push**, and nothing here says 0.5.0 is released.
+**0.5.0, not 0.4.1, on the precedent and the pin plan, not on the written
+rule.** `imscribe/__init__.py`'s version history says the reverse of what this
+section first claimed: from 0.2.0 until 1.0 the middle number changes when a
+name in `__all__` is removed or changes what it means, or when the imgui-bundle
+pin or the imtypeset line changes, and **the last number for anything else**.
+This release removes and renames nothing and moves no pin, so by that rule it
+is **0.4.1**. It is 0.5.0 because 0.3.0 and 0.4.0 each took the middle number
+for added API, as the lead's choice (their entries in `__init__.py` say so), and
+because the pptmstr ask and its follow-up pin plan name 0.5.0. That is the
+lead's call and a departure from the written rule, and it is reversible until
+the tag is pushed: if the operator wants the rule followed, the number is
+0.4.1 in `pyproject.toml`, `imscribe/__init__.py`, `CHANGELOG.md` and README,
+and the pptmstr pin follows. **The tag `v0.5.0` is the owner's to push**, and
+nothing here says 0.5.0 is released.
 
 **Not run** (said so that nobody reads the section as more): nothing was
 drawn in a window; the tests stub `selected_text` (which needs the fonts) and

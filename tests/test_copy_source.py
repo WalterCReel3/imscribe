@@ -774,3 +774,118 @@ def test_a_selection_that_takes_no_block_is_nothing_in_a_view_with_a_source() ->
         )  # the end of one block, the start of the next
         assert view.selected_blocks() == ()
         assert view.selected_markdown() == ""
+
+
+# --- 9. what the review of the first version found ----
+
+
+def test_a_link_whose_text_has_a_parenthesis_is_written_once() -> None:
+    view = _read("see [f(x) docs](http://a.b) now\n", READER)
+    assert view.texts[0] == "see f(x) docs (http://a.b) now"
+    _at(view, 0, "f(x)", "no")
+    assert view.selected_markdown() == "[f(x) docs](http://a.b) no"
+    # A text that already ends in the destination: the last one is the reader's.
+    view = _read('[a (http://a.b)](http://a.b) and [b (c)](http://x.y "t") end\n', READER)
+    assert view.texts[0] == 'a (http://a.b) (http://a.b) and b (c) (http://x.y "t") end'
+    view.select_all()
+    assert (
+        view.selected_markdown() == '[a (http://a.b)](http://a.b) and [b (c)](http://x.y "t") end\n'
+    )
+    _at(view, 0, "a (", "an")
+    assert view.selected_markdown() == "[a (http://a.b)](http://a.b) an"
+
+
+def test_a_second_link_to_a_target_has_its_own_title_not_the_firsts() -> None:
+    view = _read('[a](http://t "x") and [b](http://t) end\n', READER)
+    assert view.texts[0] == 'a (http://t "x") and b (http://t) end'
+    _at(view, 0, "a", "en")
+    assert view.selected_markdown() == '[a](http://t "x") and [b](http://t) en'
+    _at(view, 0, "b", "en")
+    assert view.selected_markdown() == "[b](http://t) en"
+
+
+def test_a_backslash_that_ends_a_line_is_one_backslash_and_a_break() -> None:
+    view = _read("C:\\dir\\\nnext\n", READER)
+    assert view.texts[0] == "C:\\dir\\\nnext"
+    view.select(((0, 3), (0, 11)))
+    got = view.selected_markdown()
+    assert got == "dir\\\nnex"
+    again = parse_markdown(got, THEME, reader=READER).blocks[0]
+    assert isinstance(again, MarkdownText) and again.text == "dir\\\nnex"
+    # Whole, and ending after the break: the backslash is the reader's, and stays.
+    view.select(((0, 3), (0, 8)))
+    assert view.selected_markdown() == "dir\\\n"
+    # A break the writer made with spaces has no backslash of its own to keep.
+    view = _read("one  \ntwo\n", READER)
+    assert view.texts[0] == "one\ntwo"
+    view.select(((0, 1), (0, 6)))
+    again = parse_markdown(view.selected_markdown(), THEME, reader=READER).blocks[0]
+    assert isinstance(again, MarkdownText) and again.text == "ne\ntw"
+
+
+def test_a_fence_split_in_two_blocks_is_given_once_whole_when_both_are_in_whole() -> None:
+    source = "before\n\n```python\nprint(1)\n```\n\nafter\n"
+    document = parse_markdown(source, THEME)
+    fence = document.sources[1]
+    warning = MarkdownCode(
+        THEME.style(BlockKind.CODE), "Warning: not run"
+    )  # the host's, for the fence
+    blocks = [document.blocks[0], warning, document.blocks[1], document.blocks[2]]
+    sources = [document.sources[0], fence, fence, document.sources[2]]
+    view = TypesetView(theme=THEME)
+    view.set_document(blocks, copy_source=CopySource(source, sources, whole=frozenset({1, 2})))
+    view.select(((1, 4), (2, 3)))  # from the middle of the warning into the code
+    assert view.selected_markdown() == "```python\nprint(1)\n```\n"
+    view.select(((0, 2), (3, 3)))
+    assert view.selected_markdown() == "fore\n\n```python\nprint(1)\n```\n\naft"
+    # Not in `whole`, the real block is lost: the doc says "the same span AND in `whole`".
+    loose = TypesetView(theme=THEME)
+    loose.set_document(blocks, copy_source=CopySource(source, sources))
+    loose.select(((1, 4), (2, 3)))
+    assert "print(1)" not in loose.selected_markdown()
+
+
+def test_whole_given_as_a_generator_is_kept() -> None:
+    copy = CopySource("x", [None], whole=(i for i in [0]))
+    assert copy.whole == frozenset({0})
+
+
+def test_a_block_with_no_span_and_no_text_adds_no_blank_line() -> None:
+    source = "alpha\n\nomega\n"
+    document = parse_markdown(source, THEME)
+    empty = MarkdownText(BlockKind.PARAGRAPH, PARA, "")
+    view = TypesetView(theme=THEME)
+    view.set_document(
+        [document.blocks[0], empty, document.blocks[1]],
+        copy_source=CopySource(source, [document.sources[0], None, document.sources[1]]),
+    )
+    view.select_all()
+    assert view.selected_markdown() == "alpha\n\nomega\n"
+    view.select(((0, 2), (2, 3)))
+    assert view.selected_markdown() == "pha\n\nome"
+    view.set_document(
+        [document.blocks[0], empty], copy_source=CopySource(source, [document.sources[0], None])
+    )
+    view.select_all()
+    assert view.selected_markdown() == "alpha\n"
+
+
+def test_a_block_view_needs_the_reader_its_blocks_were_read_with_for_the_reader_aware_copy() -> (
+    None
+):
+    source = "see C:\\_work\\*.log end\n"
+    document = parse_markdown(source, THEME, reader=READER)
+    copy = CopySource(source, document.sources)
+    without = TypesetView(theme=THEME)  # no reader: escaped as for CommonMark
+    without.set_document(document.blocks, copy_source=copy)
+    _at(without, 0, "C:", "wor")
+    assert without.selected_markdown() == "C:\\\\\\_wor"
+    for given in (
+        TypesetView(theme=THEME, reader=READER),
+        TypesetView(theme=THEME),
+    ):
+        given.set_document(
+            document.blocks, copy_source=copy, **({} if given.reader else {"reader": READER})
+        )
+        _at(given, 0, "C:", "wor")
+        assert given.selected_markdown() == "C:\\_wor"

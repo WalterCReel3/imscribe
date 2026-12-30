@@ -468,8 +468,20 @@ class CopySource:
     text are the host's own (a caption set before a code block's lines): they
     are not copied, and a selection is counted from after them.
 
-    The values are copied: `sources` as a tuple, `whole` as a frozenset, `lead`
-    as a read-only mapping. Spans index `text`, which is not checked.
+    Two blocks that stand for one source (a caption block and the fence's code)
+    are both given the fence's span **and both put in `whole`**: a span already
+    written is skipped, so without `whole` a selection that starts in the first
+    writes a fragment of it as the fence and loses the real code.
+
+    **Give the view `reader=`**, the same `ReaderOptions` the blocks were
+    parsed with (`TypesetView(..., reader=R)`, or `set_document(reader=R)`): the reader-aware copy
+    (`backslashes_as_written`, `show_link_destinations`) reads the view's
+    reader, not the blocks'. Without it a part of a block is escaped as for
+    CommonMark.
+
+    The values are copied: `sources` as a tuple, `whole` as a frozenset (a
+    generator is read once), `lead` as a read-only mapping. Spans index
+    `text`, which is not checked.
     """
 
     text: str
@@ -495,7 +507,8 @@ class CopySource:
             )
         if not isinstance(self.lead, Mapping):
             raise TypeError(f"CopySource.lead is a mapping, not a {type(self.lead).__name__}")
-        for name, numbers in (("whole", self.whole), ("lead", self.lead)):
+        whole = tuple(self.whole)  # once: a generator is used up by one pass
+        for name, numbers in (("whole", whole), ("lead", self.lead)):
             for number in numbers:
                 if isinstance(number, bool) or not isinstance(number, int):
                     raise TypeError(f"CopySource.{name} holds block numbers, not {number!r}")
@@ -506,7 +519,7 @@ class CopySource:
                 )
         set_ = object.__setattr__
         set_(self, "sources", tuple(self.sources))
-        set_(self, "whole", frozenset(self.whole))
+        set_(self, "whole", frozenset(whole))
         set_(self, "lead", MappingProxyType(dict(self.lead)))
 
     def __hash__(self) -> int:
@@ -1585,7 +1598,9 @@ def _written_backslashes(text: str) -> frozenset[int]:
     return frozenset(paired)
 
 
-_DESTINATION = re.compile(r' ?\((?P<target>.*?)(?: "(?P<title>.*)")?\)\Z', re.DOTALL)
+def _destination(target: str) -> re.Pattern[str]:
+    """What the reader added to the text of a link to `target`: its last ` (target)`, or titled."""
+    return re.compile(rf' ?\({re.escape(target)}(?: "(?P<title>.*)")?\)\Z', re.DOTALL)
 
 
 def _shown_destinations(block: MarkdownText | MarkdownCell, start: int, end: int) -> dict[int, Any]:
@@ -1600,8 +1615,8 @@ def _shown_destinations(block: MarkdownText | MarkdownCell, start: int, end: int
     found: dict[int, Any] = {}
     for link in block.links:
         tail = block.text[link.start : link.end]
-        hit = _DESTINATION.search(tail)
-        if hit is None or hit["target"] != link.target:
+        hit = _destination(link.target).search(tail)  # the last one: the text may hold one
+        if hit is None:
             continue
         where = link.start + hit.start()
         if where > link.start and max(link.start, start) < min(where, end):
@@ -1636,11 +1651,12 @@ def _inline(
         cuts.update(at for one in ranged for at in (one.start, one.end) if start < at < end)
     cuts.update(at for at, _, _ in shown.values() if start < at < end)
     edges = sorted(cuts)
-    parts: list[tuple[str, int, str, str]] = []  # (link target, face, raw, written)
+    kept = False  # the last line end is a backslash the reader set, and is the text's
+    parts: list[tuple[str, int, str, str, int]] = []  # (target, face, raw, written, link start)
     for first, last in zip(edges, edges[1:], strict=False):
         face = next((run.face for run in block.runs if run.start <= first < run.end), 0)
         link = next((link for link in block.links if link.start <= first < link.end), None)
-        target = "" if link is None else link.target
+        target, owner = ("", -1) if link is None else (link.target, link.start)
         if link is not None and link.start in shown and first >= shown[link.start][0]:
             continue  # the destination the reader added: the link writes it
         raw = block.text[first:last]
@@ -1651,20 +1667,25 @@ def _inline(
             text = isinstance(block, MarkdownText) and not block.kind.name.startswith("HEADING")
             fence = "\n" if formula.display and whole and text else ""  # a block of its own
             written = f"{mark}{fence}{formula.source}{fence}{mark}"
-            parts.append((target, 0, raw, written))
+            parts.append((target, 0, raw, written, owner))
+            kept = False
             continue
-        written = _ESCAPED.sub(functools.partial(_escaped, first=first, paired=paired), raw)
+        written, kept = (
+            _ESCAPED.sub(functools.partial(_escaped, first=first, paired=paired), raw),
+            False,
+        )
         if block.hard_breaks:
-            written = written.replace("\n", "\\\n")
+            written, kept = _line_ends(written, raw, first, start, block.text, paired)
         at = "" if not parts or parts[-1][2].endswith("\n") else "x"  # a line start, or not
         written = _LINE_START.sub(
             lambda hit: hit[1] + (f"\\{hit[2]}" if hit[2] else f"{hit[3]}\\{hit[4]}"), at + written
         )[len(at) :]
-        parts.append((target, face, raw, written))
+        parts.append((target, face, raw, written, owner))
     out = ""
     for target, same in itertools.groupby(parts, key=lambda part: part[0]):
+        group = list(same)
         linked = ""
-        for face, run in itertools.groupby(same, key=lambda part: part[1]):
+        for face, run in itertools.groupby(group, key=lambda part: part[1]):
             chosen = list(run)
             raw = "".join(part[2] for part in chosen)
             pad = " " if raw[:1] == "`" or raw[-1:] == "`" else ""
@@ -1682,11 +1703,42 @@ def _inline(
             )
         if target:
             where = f"<{target}>" if re.search(r"[ ()]", target) else target
-            title = next((t for _, t, to in shown.values() if to == target and t is not None), None)
+            title = shown[group[0][4]][1] if group[0][4] in shown else None  # this link's own
             where += "" if title is None else ' "' + title.replace('"', '\\"') + '"'
             linked = f"[{linked}]({where})"
         out += linked
-    return out[:-2] + "\n" if block.hard_breaks and out.endswith("\\\n") else out  # no \ at the end
+    if block.hard_breaks and paired is not None and out.endswith("  \n"):
+        return out[:-3] + "\n"  # spaces at the end of a block are nothing
+    return out[:-2] + "\n" if block.hard_breaks and out.endswith("\\\n") and not kept else out
+
+
+def _line_ends(
+    written: str, raw: str, first: int, start: int, text: str, paired: frozenset[int] | None
+) -> tuple[str, bool]:
+    """
+    `written`, the escaped `raw` (`text` from `first`), with each line end a hard break written.
+
+    A break is a backslash and the line end. Under `backslashes_as_written`
+    a backslash the reader set before it, inside the selection (from `start`),
+    is that backslash already, and a break with none is two spaces and the
+    line end (a backslash would be text there). Whether the last line end is
+    one of the first kind comes back too: it is the text's, and is not taken
+    off the end.
+    """
+    pieces = written.split("\n")
+    out, kept = pieces[0], False
+    ends = [at for at, char in enumerate(raw) if char == "\n"]
+    for at, piece in zip(ends, pieces[1:], strict=True):
+        place = first + at
+        kept = (
+            paired is not None
+            and place - 1 >= start
+            and text[place - 1] == "\\"
+            and place - 1 not in paired
+        )
+        mark = "\n" if kept else "  \n" if paired is not None else "\\\n"
+        out += mark + piece
+    return out, kept and raw.endswith("\n")
 
 
 def _escaped(hit: re.Match[str], *, first: int, paired: frozenset[int] | None) -> str:
