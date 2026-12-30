@@ -105,7 +105,10 @@ Repository = "https://github.com/WalterCReel3/imscribe"
 dev = [
     "pytest>=8.0",
     "black>=24.1",
-    "mypy>=1.11",
+    # Capped below 2.5: mypy 2.5.0 added an error that CI met first (run
+    # 52759952227, 2026-12-30) while the local gate ran 2.4.x. Raise the cap by
+    # running the new mypy locally first.
+    "mypy>=1.11,<2.5",
     "ruff>=0.16",
     # `make shot`. hello_imgui hands the framebuffer back as a nanobind
     # ndarray, so `final_app_window_screenshot()` cannot return at all without

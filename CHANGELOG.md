@@ -72,6 +72,17 @@ touches drawing).
   `source_of` answers for blocks handed with `sources` is unchanged, since
   changing it would move `source_of`, which hosts read.
 
+### Changed (development)
+
+- The `dev` extra caps mypy: `"mypy>=1.11,<2.5"`. CI's fresh install took
+  mypy 2.5.0, which reports `no-any-return` at `_record_copy` in
+  `imscribe/ui/pages/diff.py` (CI run 52759952227, 2026-12-30), while the local
+  gate had run 2.4.x. The cap is raised by running a new mypy locally first.
+  Nothing a user installs changes: `requires_dist` is as before.
+- `_record_copy` in the diff demo page holds `selected_text()` in a local
+  `text: str` before returning it. Same value, no behaviour change; the line
+  predates 0.5.0.
+
 ### Unchanged
 
 - A view given a Markdown string: `selected_markdown()` writes what it wrote

@@ -1951,3 +1951,17 @@ drawn in a window; the tests stub `selected_text` (which needs the fonts) and
 never reach the library; pptmstr was not run on this build; the suite was run
 in six groups of files, since one `pytest` process was killed in the build
 sandbox at a quarter of the suite.
+
+### mypy is capped below 2.5 (2026-12-30)
+
+CI installs the `dev` extra fresh, and `mypy>=1.11` resolved to 2.5.0, which
+reports `Returning Any from function declared to return "str"` for
+`_record_copy` in `imscribe/ui/pages/diff.py` (CI run 52759952227). The local
+gate had run mypy 2.4.x, so it was green. Two changes, neither touching the
+0.5.0 feature: the line is typed (`text: str = view.selected_text()`, no
+`str(...)`, so a `None` would still show), and the dev extra is
+`"mypy>=1.11,<2.5"` so CI resolves the version the local gate ran. This is a
+dev-tool policy change asked for by the coordinator. The cap is raised by
+running the new mypy on the tree first. **Not run:** mypy 2.5.x is not
+installed on the build machine (no network), so the typing fix is checked
+against 2.4.x only and has not been shown to silence 2.5's error.
