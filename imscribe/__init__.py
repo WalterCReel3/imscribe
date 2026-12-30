@@ -292,8 +292,8 @@ What the number says (an agent's decision, 2026-10-12; `docs/decisions.md`):
   names it. Reversible until a tag is pushed; `CHANGELOG.md` has the list.
 - `0.5.1` (made 2026-12-30) fixes the emphasis marks of a partial Markdown copy
   of a heading set as another level (`selection_markdown` tells them from the
-  block's own style); no name is added or changed, so it is the last number by
-  the rule above. `CHANGELOG.md` has the list.
+  block's own style); no name in `__all__` is added or changed (`Theme` gains one method,
+  `face_over`), so it is the last number by the rule above. `CHANGELOG.md` has the list.
 
 Not in `__all__`: it is not one of the names of the surface, and
 `from imscribe import *` does not need it.

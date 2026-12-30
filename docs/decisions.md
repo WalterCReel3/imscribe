@@ -1835,21 +1835,45 @@ and shown demoted by 0, selected in part gave `# pha *bold* it en`).
 
 - **The fix.** `_marks(kind, theme, style)` builds the marks from the block's own
   style: `Theme.face_for` reads one thing per kind, `self.style(kind).font.face`
-  (read in full), so when the block's face is not the view theme's for that kind
-  the marks are told against `dataclasses.replace(theme, blocks={**theme.blocks,
-  kind: block.style})`. The result is `# pha **bold** it en` for blocks parsed
-  demoted by 5 and `# pha bold *it* en` for blocks parsed demoted by 0, in a
-  view of either theme. The test that pinned the wrong strings changed to the
-  right ones and is the one existing assertion that did; two tests are new.
-- **Why a string-fed view is unchanged.** Its blocks are parsed with the view's
-  own theme, so `block.style.font.face` is `theme.style(kind).font.face`, the
-  test is false, and `_marks` answers from `theme` as before. The same holds
-  for a block view whose blocks were parsed with the view's own theme. Only a
-  block whose face differs from the view's for its kind is told differently.
-- **A table is as it was.** Its cells are told from the paragraph marks of the
-  view's theme (a documented limit): a table block carries the TABLE style and
-  not the PARAGRAPH style its marks are told from, so there is no own style to
-  use, and a change to the TABLE style would move string-fed output.
+  (read in full), so the marks are told from the face of `block.style`. The
+  first build of this fix did it with `dataclasses.replace(theme, blocks=...)`,
+  which runs `Theme.__post_init__` and can raise `ValueError` from Ctrl+C (blocks
+  from `demoted(Theme.build(8.0), 5)` in a view of `Theme.build(16.0)` with a
+  very negative `inline_code_step`, which 0.5.0 copied without a word). It is
+  now `Theme.face_over(base, emphasis)`, which takes the block's face, builds no
+  `Theme` and **cannot raise**; `face_for` is `face_over` with the view's face for
+  the kind, so the two cannot drift. The result is `# pha **bold** it en` for
+  blocks parsed demoted by 5 and `# pha bold *it* en` for blocks parsed
+  demoted by 0, in a view of either theme. The test that pinned the wrong strings
+  changed to the right ones and is the one existing assertion that did; the new
+  tests are the demoted-heading ones, the no-raise one and the stream one below.
+- **The scope: byte-identical to 0.5.0 for every view whose blocks were set in
+  the view's own theme; blocks set in another theme now take their marks from
+  their own face.** A string-fed view's blocks are parsed with its own theme, so
+  `block.style.font.face` is `theme.style(kind).font.face` and nothing changes.
+  The same holds for a block view whose blocks were parsed with the view's
+  own theme. Two cases differ, and are the fix: a heading set as another level
+  (`demoted(n)`), and a **stream's live blocks** under a `live_theme` that sets
+  a kind in another face than `theme` (a string-fed `TypesetStreamView`, whose
+  view theme is `stream.theme` while its unfinished block is set in
+  `live_theme`). The review worked out `alpha *it* **bold** end` with a live
+  paragraph in `PROSE_ITALIC`: it was `pha it ***bold*** en` (measured at
+  4750c59) and is now `pha it **bold** en`, the live face being italic already.
+  Nothing in tree reaches it: every `live_theme` in the repository changes only
+  `align`, and an alignment is not read. It covers the **per-kind base face
+  only**: a parse theme whose `faces` table differs (which face a weight maps
+  to) is still read against the view's table, as `Theme.faces` is a theme-wide
+  field and a block carries no copy of it.
+- **A table is as it was, and the old reason was wrong.** A table's cells are set
+  in the table block's own TABLE style (`_table` takes `style=TABLE` and its
+  cells are told from `BlockKind.TABLE`), and copied with the view theme's
+  PARAGRAPH marks. Where TABLE's face differs from PARAGRAPH's the marks are
+  the wrong ones for the cells. pptmstr's `Prose=Monospace` with
+  `Tables=Proportional` (its `themes.py`) is such a theme: PARAGRAPH's base is
+  `CODE`, so its marks are `{5: "", 6: "**"}` and a cell's `a **b** *c*`
+  selected in part is copied `a b c`. That is 0.5.0's output too, string-fed
+  views included, and 0.5.1 does not change it, because telling the cells from
+  TABLE would move string-fed output; see the known limits.
 - **The differential.** 4750c59 (extracted with `git archive`) and this tree,
   each in its own process, over three corpora (headings 1 to 6, links, code,
   a formula, a list, a table, a quote and a fence; the same with CRLF; a
@@ -1859,7 +1883,12 @@ and shown demoted by 0, selected in part gave `# pha *bold* it en`).
   `backslashes_as_written`, and `html_as_text`, a string-fed view and a block
   view with a `CopySource` for each: 810 selections (all of a view, and 14 random
   ones each), `selected_markdown` and `selected_source` compared: **0 differ**
-  (801 of the copies non-empty, 225 with a `\r\n` in them).
+  (801 of the copies non-empty, 225 with a `\r\n` in them), and again for the fix-up
+  that took `face_over` (`Theme.face_over` instead of a replaced theme): the same
+  810, plus 1215 selections of stream views (`MarkdownStream` with a `live_theme`
+  that differs from `theme` only in `align`, each source fed whole, short of its
+  last 7 characters and to its middle, so a live tail is selected too; 1194
+  non-empty): **2025 selections, 0 differ**.
 
 ### What a host must do, and what is not covered
 
@@ -1895,6 +1924,14 @@ different design, or an edge no host builds):
   whole block text: an extra backslash on read-back, in a case that needs both.
 - A link with no text keeps its destination as text (`[](http://a.b)` is shown
   as `(http://a.b)` and written `[(http://a.b)](http://a.b)`).
+- **Emphasis in a partly copied table cell is lost where TABLE's face differs
+  from PARAGRAPH's** (0.5.0 and 0.5.1 alike; pptmstr's `Prose=Monospace` with
+  `Tables=Proportional` reaches it): see "A table is as it was" above.
+- **An all-monospace prose face writes every run of a partial copy as a code
+  span, not only bold** (`Theme.build(faces=Faces.mono())`, `alpha **b** end`
+  selected in part is `` `pha `**`b`**` en` ``): the writer backticks faces 5 and 6
+  whatever the marks. Older than this work, not changed in 0.5.1; pptmstr's
+  `Prose=Monospace` reaches it.
 
 ### The lead's first design, and why it was dropped
 
@@ -1969,16 +2006,16 @@ the tag is pushed: if the operator wants the rule followed, the number is
 and the pptmstr pin follows. **The tag `v0.5.0` is the owner's to push**, and
 nothing here says 0.5.0 is released.
 
-**0.5.1** is the fix above: no name is added, removed or changed and no pin
-moves, so it is the last number by the written rule, and a fix takes the last
+**0.5.1** is the fix above: no name in `__all__` is added, removed or changed
+(`Theme` gains the method `face_over`) and no pin moves, so it is the last number by the written rule, and a fix takes the last
 number. Nothing here says 0.5.1 is released; the tag `v0.5.1` is the owner's to
 push.
 
 **Not run** (said so that nobody reads the section as more): nothing was
 drawn in a window; the tests stub `selected_text` (which needs the fonts) and
-never reach the library; pptmstr was not run on this build; the suite was run
-in six groups of files, since one `pytest` process was killed in the build
-sandbox at a quarter of the suite.
+never reach the library; pptmstr was not run on this build. For 0.5.0 the suite
+was run in six groups of files, since one `pytest` process was killed in the
+build sandbox at a quarter of the suite; for 0.5.1 it was run in one process.
 
 ### mypy is capped below 2.5 (2026-12-30)
 

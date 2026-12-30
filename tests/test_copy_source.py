@@ -20,7 +20,8 @@ import pytest
 
 from imscribe import typesetter
 from imscribe.markdown_rules import BlockSource
-from imscribe.theme import BlockKind, Theme
+from imscribe.primitives import Face
+from imscribe.theme import BlockKind, FontSpec, Theme
 from imscribe.typeset_markdown import (
     CopySource,
     MarkdownCode,
@@ -771,6 +772,52 @@ def test_a_demoted_heading_with_a_link_and_code_is_told_from_its_own_style_in_an
     # `*`; demoted by 4 it is H6, italic, so its italic has none and its bold is written.
     assert _demoted_copy(source, 0, 5, 2, 3) == "## e [the docs](http://a.b) and `code` or *it* h"
     assert _demoted_copy(source, 4, 0, 2, 3) == "## e [**the docs**](http://a.b) and `code` or it h"
+
+
+def test_a_copy_never_raises_for_a_theme_whose_validation_a_replaced_block_would_fail() -> None:
+    """
+    The marks of a block set in another theme are told without building a `Theme` (whose
+    `__post_init__` checks every block against `inline_code_step` and can raise). Here the view's
+    step is as large as the small parse theme's headings: 0.5.1's first build raised ValueError
+    from Ctrl+C, 0.5.0 returned a string.
+    """
+    small = Theme.build(8.0)
+    step = -small.style(BlockKind.PARAGRAPH).font.size
+    shown = dataclasses.replace(Theme.build(16.0), inline_code_step=step)
+    source = "# alpha **bold** *it* end\n"
+    parsed = dataclasses.replace(
+        small,
+        blocks={
+            **small.blocks,
+            **{
+                BlockKind[f"HEADING_{n}"]: small.blocks[BlockKind[f"HEADING_{min(6, n + 5)}"]]
+                for n in range(1, 7)
+            },
+        },
+    )
+    document = parse_markdown(source, parsed, math=True)
+    view = TypesetView(theme=shown, math=True)
+    view.set_document(document.blocks, copy_source=CopySource(source, document.sources))
+    view.select(((0, 2), (0, len(view.texts[0]) - 1)))
+    assert view.selected_markdown() == "# pha **bold** it en"  # H6's italic base, as the block says
+
+
+def test_a_stream_views_live_blocks_take_their_marks_from_their_own_face() -> None:
+    """
+    A stream whose `live_theme` sets a kind in another face than `theme`: its unfinished block is
+    set against the live style, so its marks come from that face (0.5.0 told them from `theme`'s
+    and copied `pha it ***bold*** en`). Here the live paragraph is italic, so italic has no mark
+    and bold-italic, the only run, has `**`.
+    """
+    base = Theme.build()
+    para = base.style(BlockKind.PARAGRAPH)
+    italic = dataclasses.replace(para, font=FontSpec(Face.PROSE_ITALIC, para.font.size))
+    live = dataclasses.replace(base, blocks={**base.blocks, BlockKind.PARAGRAPH: italic})
+    stream = MarkdownStream(base, live_theme=live)
+    stream.append("alpha *it* **bold** end")  # no newline: the block stays live
+    view = TypesetStreamView(stream)
+    view.select(((0, 2), (0, len(view.texts[0]) - 1)))
+    assert view.selected_markdown() == "pha it **bold** en"
 
 
 # --- the selection helpers a host may call ----
