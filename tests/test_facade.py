@@ -61,6 +61,7 @@ TYPESET_LAYER = {
         "MarkdownRule",
         "MarkdownTable",
         "MarkdownCell",
+        "CopySource",
     ),
     "imscribe.markdown_rules": ("BlockSource", "SourceSpan", "ColumnAlign"),
     "imscribe.description": ("Description", "BlockDescription"),
@@ -105,7 +106,7 @@ TYPESET_LAYER = {
     "imscribe.ui.typeset_hosts": ("TypesetDiffFences", "HostedDiff"),
 }
 """
-What a host draws with, by the module each name is fetched from: 65 names.
+What a host draws with, by the module each name is fetched from: 66 names.
 None of these modules is reference core, and none imports it.
 """
 
@@ -278,7 +279,7 @@ def _type_checking_imports() -> dict[str, str]:
 
 def test_the_surface_is_this_list_and_this_many() -> None:
     """
-    102 names: 65 of the typeset layer, 8 for font files, 29 of the reference core.
+    103 names: 66 of the typeset layer, 8 for font files, 29 of the reference core.
 
     It was 94 until tranche 5. 28 of those named a deleted module; 21 are gone
     by name (`REMOVED`) and 7 are back as the typeset layer's object of the
@@ -289,11 +290,11 @@ def test_the_surface_is_this_list_and_this_many() -> None:
         sum(len(names) for names in group.values())
         for group in (TYPESET_LAYER, FONT_FILES, REFERENCE_CORE)
     ]
-    assert counts == [65, 8, 29]
-    assert len(SURFACE) == 102, "a name is in two groups"
+    assert counts == [66, 8, 29]
+    assert len(SURFACE) == 103, "a name is in two groups"
     assert len(HOST_REQUESTS) == 13 and len(set(HOST_REQUESTS)) == 13
     assert set(HOST_REQUESTS) <= set(SURFACE)
-    assert len(set(SURFACE) - set(HOST_REQUESTS)) == 89
+    assert len(set(SURFACE) - set(HOST_REQUESTS)) == 90
     assert {SURFACE[name] for name in HOST_REQUESTS} <= set(TYPESET_LAYER)
     assert imscribe._HOMES == SURFACE
     assert sorted(imscribe.__all__) == sorted(SURFACE)
@@ -356,7 +357,7 @@ def test_no_home_is_a_module_that_is_not_in_the_tree() -> None:
     The rule itself: a name is on the surface only while its defining module exists.
 
     Read from the file system and not by importing, so a module deleted
-    tomorrow fails here by name and not as 1 of 102 parametrised cases.
+    tomorrow fails here by name and not as 1 of 103 parametrised cases.
     """
     for home in sorted(set(imscribe._HOMES.values())):
         path = REPO / home.replace(".", "/")

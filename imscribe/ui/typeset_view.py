@@ -50,6 +50,34 @@ types. Edits are as for any blocks (compared from the front, one
 `replace_blocks`), so a list that grew by a block, or whose last block's text
 grew, is an edit of its end. There is no source map (`source` is `None`).
 
+### A Markdown copy of blocks a host made
+
+`selected_markdown()` (and Ctrl+C with `copy_format="markdown"`) writes
+Markdown from a source it can point into. Blocks a host made have none of
+their own, so the host hands the Markdown they came from beside them, **for
+copying only**:
+
+    from imscribe.typeset_markdown import CopySource
+
+    view.set_document(blocks, copy_source=CopySource(text, sources, whole, lead))
+
+`text` is the Markdown (one string: a host that read several parts joins them
+and moves each part's spans, `SourceSpan.shifted`), `sources[i]` is block
+`i`'s `BlockSource` in it or `None`, `whole` the blocks a copy always takes as
+their span's text, and `lead[i]` the number of characters at the start of
+block `i`'s text that the host added (a caption before code): not copied, not
+counted in the selection. The map is not `source` and `source_of` (they stay
+`None` for blocks, and nothing reads the blocks from it again: no theme change,
+no `host_for`, no `TypesetDiffFences`), and **every `set_document` replaces
+it**, the same blocks again included. Copy rules, for a view with a map and for
+a string-fed view alike: a hosted block, a host's subclass of a block type, and
+a block in `whole` are copied as their span's text however little of them is
+selected; a block with no span is its selected text between the pieces that
+are Markdown; a part of any other block is written anew with the view's
+`reader`. `TypesetStreamView` reads `copy_whole` and `copy_lead` from its
+stream, if it has them. A view with no map and no source answers
+`selected_text()`, as before.
+
 **What is no block is refused where it is handed over**, a `TypeError` naming
 its type and its number, and the view is as it was. Until 2026-10-12 a view
 described such an object as an EMPTY Host block 16 px tall and drew a gap
@@ -631,7 +659,7 @@ import collections
 import ctypes
 import math
 from bisect import bisect_left, bisect_right
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Final, NamedTuple, NoReturn, Protocol
 
 from imscribe import typeset_markdown as _markdown
@@ -664,6 +692,7 @@ from imscribe.markdown_rules import BlockSource, SourceSpan
 from imscribe.primitives import px_from_sp
 from imscribe.theme import BlockKind, BlockStyle
 from imscribe.typeset_markdown import (
+    CopySource,
     FormulaRange,
     MarkdownCell,
     MarkdownCode,
@@ -1082,6 +1111,8 @@ class TypesetView:
         self._source: str | None = None
         self._sources: tuple[BlockSource, ...] = ()
         self._given: Any = None  # a document handed over that answers `source_of`
+        # What a host gave to copy its blocks from (`set_document(copy_source=)`): copy only.
+        self._copy: CopySource | None = None
         # Whether the blocks on show were handed over as blocks: their text
         # is then described as the library sets it (`text_as_set`). And, for
         # the one `_set_blocks` after that changed, the first block on show
@@ -1171,7 +1202,13 @@ class TypesetView:
     # The document
     # ------------------------------------------------------------------
 
-    def set_document(self, document: object, *, reader: Any = _UNSET) -> bool:
+    def set_document(
+        self,
+        document: object,
+        *,
+        reader: Any = _UNSET,
+        copy_source: CopySource | None = None,
+    ) -> bool:
         """
         Show `document`: markdown source, blocks already made, or a description.
 
@@ -1215,7 +1252,29 @@ class TypesetView:
         refused**: text UTF-8 cannot hold, which is set as U+FFFD (the
         module docstring); and lists where tuples are named, which are
         copied, so a list the caller goes on changing changes nothing here.
+
+        **`copy_source=`** (`imscribe.typeset_markdown.CopySource`) is what
+        `selected_markdown()` and `selected_source()` copy blocks a host made
+        from: the Markdown they came from, and where each block is in it. It is
+        for copying and nothing else (`source`, `source_of`, `block_source`,
+        the hosts and a theme change do not see it). **Every call replaces
+        it**, with the one given or with none, even when the blocks are the
+        ones on show and the call answers `False` (nothing is described again
+        for it); `set_theme(theme, document)` drops it. `TypeError` for it with
+        a string or a description, or of another type, and `ValueError` for
+        `sources` of another length than the blocks or a `whole` or `lead`
+        number that is no block's or a negative `lead`: the view, the map
+        included, is as it was. What `source_of` answers for blocks handed
+        with a `sources` attribute is not changed by this: a call that hands
+        the same blocks again keeps the map `source_of` had.
         """
+        if copy_source is not None:
+            _check_copy_source(copy_source, document)
+        changed = self._set_document(document, reader)
+        self._copy = copy_source
+        return changed
+
+    def _set_document(self, document: object, reader: Any) -> bool:
         reread = False
         if reader is not _UNSET:
             reader = _checked_reader(reader)
@@ -2366,13 +2425,18 @@ class TypesetView:
         each other in the source stay so, and one blank line stands for a
         gap. `source` as in `block_source`. `""` with no selection, no
         source, or no record.
+
+        A view given a `CopySource` (`set_document(copy_source=)`) answers from
+        it when `source` is left out: its text and its spans.
         """
-        text = self.source if source is None else source
+        text, found, _, _ = self._copy_map()
+        if source is not None:
+            text, found = source, self.source_of
         if text is None:
             return ""
         spans: list[SourceSpan] = []
         for block in self.selected_blocks():
-            where = self.source_of(block)
+            where = found(block)
             if where is not None and where.span not in spans:
                 spans.append(where.span)
         return _in_source_order(
@@ -2385,37 +2449,72 @@ class TypesetView:
 
         A block taken whole is its source lines verbatim; any other is written
         anew by `imscribe.typeset_markdown.selection_markdown` (what it keeps
-        and loses is said there). When the first piece sits in a list or a
-        quote, its container's indent is taken off every piece inside the
-        same container, whole or not; a whole top-level block, indented code
-        included, is verbatim. A view with no source text (given blocks, a
-        `Description`) answers `selected_text()`. A reference link keeps no
-        definition, and a CRLF source is not made LF.
+        and loses is said there), with the view's `reader`. It is Markdown
+        that reads back as the same text, so a character that marks something
+        is escaped (`1\\.`, `a\\_b`): to put the selection in a plain-text
+        target use `"text"`, the default `copy_format`. When the first piece
+        sits in a list or a quote, its container's indent is taken off every
+        piece inside the same container, whole or not; a whole top-level
+        block, indented code included, is verbatim. A reference link keeps no
+        definition, and a CRLF source is not made LF (a piece written anew
+        has LF).
+
+        **Where the Markdown is**: in `source` (a view given a string; a
+        stream's) by `source_of`, or in the `CopySource` a host gave with its
+        blocks (`set_document(copy_source=)`), which wins. A view with neither
+        (blocks and no `copy_source`, a `Description`) answers
+        `selected_text()`, as does one where no chosen block has a span.
+
+        **Per block**, for every view: a hosted block, a block that is not
+        exactly one of the four block types (a host's subclass), and one in
+        the map's `whole`, is its span's text verbatim, selected whole or not;
+        a block with a `lead` of *n* is written as the rest of it after its
+        first *n* characters, which are the host's and are not counted in the
+        selection; a block with no span is its selected text, plain, after the
+        piece before it and a blank line apart (not a reason to give the whole
+        copy up).
         """
         if self._selection is None:
             return ""
-        chosen, text = self.selected_blocks(), self.source
-        spans: list[Any] = [getattr(self.source_of(at), "span", None) for at in chosen]
-        if text is None or None in spans:
+        chosen = self.selected_blocks()
+        text, span_of, always, lead = self._copy_map()
+        spans: list[Any] = [getattr(span_of(at), "span", None) for at in chosen]
+        if text is None or (spans and all(span is None for span in spans)):
             return self.selected_text()
+        reader = self._copy_reader()
         (first, begin), (last, finish) = self._selection
-        pieces: list[tuple[SourceSpan, str]] = []
+        pieces: list[tuple[SourceSpan | None, str]] = []
         strip: Callable[[str], str | None] | None = None  # the first piece's container
         for at, span in zip(chosen, spans, strict=True):
             block: Any = self._blocks[at]
             size = len(self._texts[at])
             start, end = (begin if at == first else 0), (finish if at == last else size)
+            if span is None:
+                pieces.append((None, self._texts[at][start:end]))
+                strip = None  # not a part of the source: the container ended
+                continue
             info = isinstance(block, MarkdownText) and block.kind is BlockKind.CODE
             if info and at + 1 in chosen:
                 continue  # the code block after it writes the fence
-            whole = start <= 0 and end >= size and not info
-            if not whole and isinstance(block, MarkdownText) and block.text != self._texts[at]:
+            # What the host added in front is not the selection's: count from after it.
+            skip = min(max(lead.get(at, 0), 0), size)
+            start, end = max(start, skip), max(end, skip)
+            if skip and start >= end:
+                continue
+            exact = type(block) in _BLOCKS and at not in self._hosts and at not in always
+            whole = start <= skip and end >= size and not info
+            if (
+                not whole
+                and exact
+                and isinstance(block, MarkdownText)
+                and block.text != self._texts[at]
+            ):
                 block = text_as_set(block)
             first_line = span.of(text).split("\n", 1)[0]
             piece = (
                 span.of(text)
-                if whole
-                else _markdown.selection_markdown(block, start, end, self.theme, first_line)
+                if whole or not exact
+                else _markdown.selection_markdown(block, start, end, self.theme, first_line, reader)
             )
             if not pieces:
                 # In a list or quote as parsed, not as styled: a theme may indent neither.
@@ -2430,7 +2529,31 @@ class TypesetView:
             else:
                 strip = None  # the container ended
             pieces.append((span, piece))
-        return _in_source_order(pieces)
+        return _in_copy_order(pieces)
+
+    def _copy_map(
+        self,
+    ) -> tuple[str | None, Callable[[int], BlockSource | None], Collection[int], Mapping[int, int]]:
+        """
+        What a Markdown copy reads: the text, each block's span in it, what is whole, the leads.
+
+        The `CopySource` the host gave the blocks, when there is one for them;
+        else `source` and `source_of`, with nothing whole and no lead.
+        """
+        held = self._copy
+        if held is not None and len(held.sources) == len(self._blocks):
+            sources = held.sources
+            return (
+                held.text,
+                lambda at: sources[at] if 0 <= at < len(sources) else None,
+                held.whole,
+                held.lead,
+            )
+        return self.source, self.source_of, frozenset(), {}
+
+    def _copy_reader(self) -> Any:
+        """The `ReaderOptions` the blocks were read with, for the Markdown a part is written as."""
+        return self.reader
 
     @property
     def native_document(self) -> Any:
@@ -2500,6 +2623,7 @@ class TypesetView:
         if document is not None:
             self._forget()
             self._source = None
+            self._copy = None
             self.set_document(document)
             return True
         self._redescribe(read=True)
@@ -3649,6 +3773,64 @@ def _in_source_order(pieces: Iterable[tuple[SourceSpan, str]]) -> str:
             out += ("" if out.endswith("\n") else "\n") + ("\n" if span.line_start > end else "")
         out, end = out + piece, span.line_end
     return out
+
+
+def _in_copy_order(pieces: Iterable[tuple[SourceSpan | None, str]]) -> str:
+    """
+    `_in_source_order`, with pieces that have no span: each is one blank line from its neighbours.
+
+    A span that begins before the end of the last one written is written
+    already, as there. With no piece without a span this is `_in_source_order`.
+    """
+    out, end, apart = "", None, False
+    for span, piece in pieces:
+        if span is not None and end is not None and span.line_start < end:
+            continue
+        if out or end is not None:
+            blank = span is None or apart or (end is not None and span.line_start > end)
+            out += ("" if out.endswith("\n") else "\n") + ("\n" if blank else "")
+        out, apart = out + piece, span is None
+        if span is not None:
+            end = span.line_end
+    return out
+
+
+def _check_copy_source(copy_source: object, document: object) -> None:
+    """
+    Refuse a `copy_source` that does not go with `document`, before the view is touched.
+
+    A document that is no sequence of blocks is left to `set_document`'s own refusal.
+    """
+    if not isinstance(copy_source, CopySource):
+        raise TypeError(
+            f"set_document: copy_source is a CopySource, not a {type(copy_source).__name__}"
+        )
+    if isinstance(document, (str, Description)):
+        raise TypeError(
+            "set_document: copy_source goes with blocks a host made; "
+            f"a {type(document).__name__} is read or used as it is given"
+        )
+    blocks = getattr(document, "blocks", document)
+    if not isinstance(blocks, Sequence) or isinstance(blocks, (str, bytes, bytearray)):
+        return
+    count = len(blocks)
+    if len(copy_source.sources) != count:
+        raise ValueError(
+            f"set_document: copy_source has {len(copy_source.sources)} sources "
+            f"for {count} blocks; it holds one for each"
+        )
+    for name, numbers in (("whole", copy_source.whole), ("lead", copy_source.lead)):
+        for number in numbers:
+            if not 0 <= number < count:
+                raise ValueError(
+                    f"set_document: copy_source.{name} names block {number} of {count}"
+                )
+    for number, characters in copy_source.lead.items():
+        if characters < 0:
+            raise ValueError(
+                f"set_document: copy_source.lead[{number}] is {characters}; "
+                "it is a number of characters, zero or more"
+            )
 
 
 def _position(position: Any) -> Position:

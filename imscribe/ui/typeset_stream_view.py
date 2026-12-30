@@ -144,6 +144,12 @@ everything, as in `TypesetView`.
 - `set_document` and `set_theme` are refused: the stream is the document,
   and its theme is the one its blocks are built with. So are its reader
   options (`MarkdownStream(..., reader=...)`): the view is given none.
+- A Markdown copy (`copy_format="markdown"`) reads `source` and `source_of`
+  from the stream, and its reader options (`stream.reader`). A host's wrapper
+  of a stream may also say `copy_whole` (a set of block numbers a copy takes as
+  their span's text) and `copy_lead` (`{block: n}`, the first `n` characters
+  of a block the host added): `CopySource.whole` and `.lead`, read at each
+  copy and not kept (`TypesetView.selected_markdown`).
 - `code_overflow`, `fixed_line_height` and `copy_format` are `TypesetView`'s,
   as constructor arguments and setters. `table_widths` is not: a stream's
   tables are sized by its policy (the section above), and
@@ -162,7 +168,7 @@ Nobody has looked at what it draws.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 from imscribe import typesetter
@@ -308,7 +314,8 @@ class TypesetStreamView(TypesetView):
         """
         `stream` is an `imscribe.typeset_markdown.MarkdownStream`: it is read
         for `theme`, `revision`, `blocks`, `committed`, `live_theme`,
-        `closed` and, for the source map, `source` and `sources`.
+        `closed` and, for the source map, `source` and `sources`; for a Markdown
+        copy, `reader`, `copy_whole` and `copy_lead` where it has them.
         The theme is the stream's, and so are the reader options: a
         `MarkdownStream(..., reader=...)` reads with them, and the view is
         given none. `code_overflow` and `fixed_line_height` are
@@ -377,7 +384,9 @@ class TypesetStreamView(TypesetView):
         self._stream_revision = revision
         return changed
 
-    def set_document(self, document: object, *, reader: Any = None) -> bool:
+    def set_document(
+        self, document: object, *, reader: Any = None, copy_source: object = None
+    ) -> bool:
         """Refused: the stream is the document, and the next `sync` would put it back."""
         raise TypeError("a TypesetStreamView shows its stream; append to the stream instead")
 
@@ -404,6 +413,26 @@ class TypesetStreamView(TypesetView):
         """Everything the stream has been given (`stream.source`): what `source_of` indexes."""
         found = getattr(self.stream, "source", None)
         return found if isinstance(found, str) else None
+
+    def _copy_map(
+        self,
+    ) -> tuple[str | None, Callable[[int], BlockSource | None], Collection[int], Mapping[int, int]]:
+        """
+        `source` and `source_of`, with what the stream says of its blocks for a Markdown copy.
+
+        `stream.copy_whole` (block numbers a copy takes as their span's text,
+        whole or not) and `stream.copy_lead` (`{block: n}`, the first `n`
+        characters of a block that a host added), both optional and read at
+        each copy, as `source_of` reads `stream.sources`: what the host's
+        wrapper of a stream says of its blocks as of the last `sync`.
+        """
+        whole = getattr(self.stream, "copy_whole", None) or ()
+        lead = getattr(self.stream, "copy_lead", None) or {}
+        return self.source, self.source_of, frozenset(whole), dict(lead)
+
+    def _copy_reader(self) -> Any:
+        """The stream's `reader` (`MarkdownStream.reader`), or `None` for a stream that has none."""
+        return getattr(self.stream, "reader", None)
 
     def source_of(self, block: int) -> BlockSource | None:
         """

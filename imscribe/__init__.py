@@ -62,8 +62,10 @@ In three groups, which `_HOMES` keeps apart:
   - markdown: `parse_markdown` answering a `MarkdownDocument`, `MarkdownStream`
     for a source still arriving, `MarkdownConverter` and the `Description` of
     `BlockDescription`s it answers, `BlockSource` / `SourceSpan` for where a
-    block came from; `ReaderOptions` for a host that wants more shown than
-    CommonMark's reading shows, the same object for a parse and a stream;
+    block came from, `CopySource` for the Markdown a host's own blocks are
+    copied from (`TypesetView.set_document(..., copy_source=)`); `ReaderOptions`
+    for a host that wants more shown than CommonMark's reading shows, the same
+    object for a parse and a stream;
   - blocks a host makes itself and hands a view in place of markdown:
     `MarkdownText`, `MarkdownCode`, `MarkdownRule`, and `MarkdownTable` with
     the `MarkdownCell` and `ColumnAlign` it cannot be built without. A
@@ -188,6 +190,7 @@ if TYPE_CHECKING:  # pragma: no cover - for type checkers; see the module docstr
     from imscribe.theme import Align, BlockKind, Emphasis, Faces, Spacing, Theme
     from imscribe.typeset_find import Finder, FindIndex, Match
     from imscribe.typeset_markdown import (
+        CopySource,
         MarkdownCell,
         MarkdownCode,
         MarkdownConverter,
@@ -310,6 +313,8 @@ _HOMES: dict[str, str] = {
     "MarkdownRule": "imscribe.typeset_markdown",
     "MarkdownTable": "imscribe.typeset_markdown",
     "MarkdownCell": "imscribe.typeset_markdown",
+    # The Markdown such blocks are copied from, for a Markdown copy of them.
+    "CopySource": "imscribe.typeset_markdown",
     # Where a block came from in the source; and a table column's alignment.
     "BlockSource": "imscribe.markdown_rules",
     "SourceSpan": "imscribe.markdown_rules",
@@ -458,6 +463,7 @@ __all__ = [
     "ColumnLimits",
     "ComposeParams",
     "ContextUnavailable",
+    "CopySource",
     "Description",
     "Diff",
     "DiffApplyError",

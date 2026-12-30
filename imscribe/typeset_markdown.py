@@ -213,11 +213,14 @@ either, since 2026-10-11: `imscribe.theme` says how.)
 from __future__ import annotations
 
 import collections
+import functools
 import itertools
 import re
 import threading
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, fields, replace
+from dataclasses import field as dataclass_field
+from types import MappingProxyType
 from typing import Any, NamedTuple
 
 from imscribe.description import (
@@ -270,6 +273,7 @@ __all__ = [
     "BlockDescription",
     "CellDescription",
     "ColumnDescription",
+    "CopySource",
     "Description",
     "FACE_DEFAULT",
     "FormulaRange",
@@ -443,6 +447,70 @@ class MarkdownDocument:
 
     blocks: tuple[MarkdownBlock, ...]
     sources: tuple[BlockSource, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class CopySource:
+    """
+    The Markdown a view of blocks a host made is copied from: for Ctrl+C, and nothing else.
+
+    `text` is the Markdown the spans index; `sources[i]` is where block `i`
+    came from in it (a `BlockSource`, or `None` for a block with no Markdown
+    of its own: a note the host added). Handed with the blocks as
+    `TypesetView.set_document(blocks, copy_source=...)`. It feeds
+    `selected_markdown()` and `selected_source()` and nothing else: `source`
+    and `source_of` stay what they were, no host (`TypesetDiffFences`) reads
+    it, and a theme change does not read the blocks from it.
+
+    `whole` names blocks always copied as their span's text, however little of
+    them is selected (a block the host made from a fence it kept whole, such
+    as a formula). `lead[i] = n` says the first `n` characters of block `i`'s
+    text are the host's own (a caption set before a code block's lines): they
+    are not copied, and a selection is counted from after them.
+
+    The values are copied: `sources` as a tuple, `whole` as a frozenset, `lead`
+    as a read-only mapping. Spans index `text`, which is not checked.
+    """
+
+    text: str
+    sources: Sequence[BlockSource | None]
+    whole: frozenset[int] = frozenset()
+    lead: Mapping[int, int] = dataclass_field(default_factory=lambda: MappingProxyType({}))
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.text, str):
+            raise TypeError(f"CopySource.text is a str, not a {type(self.text).__name__}")
+        if not isinstance(self.sources, Sequence) or isinstance(self.sources, (str, bytes)):
+            raise TypeError(
+                f"CopySource.sources is a sequence, not a {type(self.sources).__name__}"
+            )
+        for at, one in enumerate(self.sources):
+            if one is not None and not isinstance(one, BlockSource):
+                raise TypeError(
+                    f"CopySource.sources[{at}] is a BlockSource or None, not a {type(one).__name__}"
+                )
+        if isinstance(self.whole, (str, bytes)) or not hasattr(self.whole, "__iter__"):
+            raise TypeError(
+                f"CopySource.whole is a set of block numbers, not a {type(self.whole).__name__}"
+            )
+        if not isinstance(self.lead, Mapping):
+            raise TypeError(f"CopySource.lead is a mapping, not a {type(self.lead).__name__}")
+        for name, numbers in (("whole", self.whole), ("lead", self.lead)):
+            for number in numbers:
+                if isinstance(number, bool) or not isinstance(number, int):
+                    raise TypeError(f"CopySource.{name} holds block numbers, not {number!r}")
+        for number, count in self.lead.items():
+            if isinstance(count, bool) or not isinstance(count, int):
+                raise TypeError(
+                    f"CopySource.lead[{number}] is a number of characters, not {count!r}"
+                )
+        set_ = object.__setattr__
+        set_(self, "sources", tuple(self.sources))
+        set_(self, "whole", frozenset(self.whole))
+        set_(self, "lead", MappingProxyType(dict(self.lead)))
+
+    def __hash__(self) -> int:
+        return hash((self.text, self.sources, self.whole, tuple(sorted(self.lead.items()))))
 
 
 Refuses = Callable[[str, bool, Scaled], bool]
@@ -1452,6 +1520,7 @@ def text_as_set(block: MarkdownText) -> MarkdownText:
 # Part of a block, as Markdown
 
 _ESCAPED = re.compile(r"[\\`*_\[\]<>$~|]|&(?=#?\w+;)")
+_PUNCTUATION = frozenset("!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~")  # CommonMark's ASCII punctuation
 _LINE_START = re.compile(r"(?m)^( *)(?:([#>+=-])|(\d+)([.)]))")
 _PREFIX = re.compile(r"(?:[ \t]*(?:>|(?:[-+*]|\d{1,9}[.)])(?=[ \t])))*[ \t]*")
 _INDENT = re.compile(r"((?: *>[ ]?)*)( *)")  # quote marks, then the indent inside them
@@ -1497,19 +1566,83 @@ def _ticks(text: str, least: int) -> str:
     return "`" * max(least, max(map(len, re.findall("`+", text)), default=0) + 1)
 
 
-def _inline(block: MarkdownText | MarkdownCell, start: int, end: int, marks: dict[int, str]) -> str:
-    """Characters `[start, end)` of a text or a cell as inline Markdown."""
+def _written_backslashes(text: str) -> frozenset[int]:
+    """
+    Where a character of `text` is the second of a backslash pair `backslashes_as_written` sets.
+
+    The reader sets a backslash before an ASCII punctuation character and the
+    character with it, left to right (`\\\\` is two backslashes, set, and
+    `\\\\*` those and a star that marks nothing).
+    """
+    paired: set[int] = set()
+    at = 0
+    while at < len(text) - 1:
+        if text[at] == "\\" and text[at + 1] in _PUNCTUATION:
+            paired.add(at + 1)
+            at += 2
+        else:
+            at += 1
+    return frozenset(paired)
+
+
+_DESTINATION = re.compile(r' ?\((?P<target>.*?)(?: "(?P<title>.*)")?\)\Z', re.DOTALL)
+
+
+def _shown_destinations(block: MarkdownText | MarkdownCell, start: int, end: int) -> dict[int, Any]:
+    """
+    For each link a reader with `show_link_destinations` set, where its destination begins.
+
+    `{link start: (where the ` (target)` or ` (target "title")` the reader added
+    begins, the title or None, the target)}`, for a link whose last characters are that, and
+    only when some of its own text is in `[start, end)`: a selection that is
+    nothing but a destination is a part of the text, as it is on screen.
+    """
+    found: dict[int, Any] = {}
+    for link in block.links:
+        tail = block.text[link.start : link.end]
+        hit = _DESTINATION.search(tail)
+        if hit is None or hit["target"] != link.target:
+            continue
+        where = link.start + hit.start()
+        if where > link.start and max(link.start, start) < min(where, end):
+            found[link.start] = (where, hit["title"], link.target)
+    return found
+
+
+def _inline(
+    block: MarkdownText | MarkdownCell,
+    start: int,
+    end: int,
+    marks: dict[int, str],
+    reader: ReaderOptions | None = None,
+) -> str:
+    """
+    Characters `[start, end)` of a text or a cell as inline Markdown.
+
+    `reader` is what the block was read with: `backslashes_as_written` has the
+    backslash of a pair written as it is, and `show_link_destinations` has
+    the destination the reader added to a link's text left out (the link
+    writes its own).
+    """
     for found in block.formulas:  # a formula is never cut in half
         if found.state == "set" and found.start < end and start < found.end:
             start, end = min(start, found.start), max(end, found.end)
+    shown = (
+        _shown_destinations(block, start, end) if reader and reader.show_link_destinations else {}
+    )
+    paired = _written_backslashes(block.text) if reader and reader.backslashes_as_written else None
     cuts = {start, end}
     for ranged in (block.runs, block.links, block.formulas):
         cuts.update(at for one in ranged for at in (one.start, one.end) if start < at < end)
+    cuts.update(at for at, _, _ in shown.values() if start < at < end)
     edges = sorted(cuts)
     parts: list[tuple[str, int, str, str]] = []  # (link target, face, raw, written)
     for first, last in zip(edges, edges[1:], strict=False):
         face = next((run.face for run in block.runs if run.start <= first < run.end), 0)
-        target = next((link.target for link in block.links if link.start <= first < link.end), "")
+        link = next((link for link in block.links if link.start <= first < link.end), None)
+        target = "" if link is None else link.target
+        if link is not None and link.start in shown and first >= shown[link.start][0]:
+            continue  # the destination the reader added: the link writes it
         raw = block.text[first:last]
         formula = next((f for f in block.formulas if f.start == first and f.state == "set"), None)
         if formula is not None:
@@ -1520,7 +1653,7 @@ def _inline(block: MarkdownText | MarkdownCell, start: int, end: int, marks: dic
             written = f"{mark}{fence}{formula.source}{fence}{mark}"
             parts.append((target, 0, raw, written))
             continue
-        written = _ESCAPED.sub(lambda hit: "\\" + hit.group(), raw)
+        written = _ESCAPED.sub(functools.partial(_escaped, first=first, paired=paired), raw)
         if block.hard_breaks:
             written = written.replace("\n", "\\\n")
         at = "" if not parts or parts[-1][2].endswith("\n") else "x"  # a line start, or not
@@ -1548,12 +1681,28 @@ def _inline(block: MarkdownText | MarkdownCell, start: int, end: int, marks: dic
                 else inner
             )
         if target:
-            linked = f"[{linked}]({f'<{target}>' if re.search(r'[ ()]', target) else target})"
+            where = f"<{target}>" if re.search(r"[ ()]", target) else target
+            title = next((t for _, t, to in shown.values() if to == target and t is not None), None)
+            where += "" if title is None else ' "' + title.replace('"', '\\"') + '"'
+            linked = f"[{linked}]({where})"
         out += linked
     return out[:-2] + "\n" if block.hard_breaks and out.endswith("\\\n") else out  # no \ at the end
 
 
-def _table_markdown(block: MarkdownTable, start: int, end: int, marks: dict[int, str]) -> str:
+def _escaped(hit: re.Match[str], *, first: int, paired: frozenset[int] | None) -> str:
+    """`hit`, a character of a part that begins at `first`, as Markdown writes it: escaped."""
+    if paired is not None and (hit.group() == "\\" or first + hit.start() in paired):
+        return hit.group()  # `backslashes_as_written`: the reader sets a backslash as it is
+    return "\\" + hit.group()
+
+
+def _table_markdown(
+    block: MarkdownTable,
+    start: int,
+    end: int,
+    marks: dict[int, str],
+    reader: ReaderOptions | None = None,
+) -> str:
     rows = [*([block.header] if block.header else []), *block.rows]
     spans = cell_spans(rows)  # type: ignore[arg-type]  # cells with a `text`, as it asks
     hit = [
@@ -1565,11 +1714,15 @@ def _table_markdown(block: MarkdownTable, start: int, end: int, marks: dict[int,
     if len(hit) < 2:  # nothing, or inside one cell
         for number, column in hit:
             cell, first = rows[number][column], spans[number][column][0]
-            return _inline(cell, max(start - first, 0), min(end - first, len(cell.text)), marks)
+            return _inline(
+                cell, max(start - first, 0), min(end - first, len(cell.text)), marks, reader
+            )
         return ""
 
     def line(cells: Sequence[MarkdownCell | str]) -> str:
-        done = (c if isinstance(c, str) else _inline(c, 0, len(c.text), marks) for c in cells)
+        done = (
+            c if isinstance(c, str) else _inline(c, 0, len(c.text), marks, reader) for c in cells
+        )
         return "| " + " | ".join(_PIPE.sub(r"\\|", c).replace("\n", "<br>") for c in done) + " |"
 
     kept = [rows[n] for n in sorted({n for n, _ in hit}) if not (block.header and n == 0)]
@@ -1578,7 +1731,12 @@ def _table_markdown(block: MarkdownTable, start: int, end: int, marks: dict[int,
 
 
 def selection_markdown(
-    block: MarkdownBlock, start: int, end: int, theme: Theme, first_line: str = ""
+    block: MarkdownBlock,
+    start: int,
+    end: int,
+    theme: Theme,
+    first_line: str = "",
+    reader: ReaderOptions | None = None,
 ) -> str:
     r"""
     Characters `[start, end)` of `block`'s text, rebuilt as Markdown.
@@ -1599,6 +1757,15 @@ def selection_markdown(
     table takes paragraph marks, a monospace body face writes bold as code,
     and a code part ending in a newline gets a blank line before the fence.
     A selection out of a nested list reads back nested under its first piece.
+
+    **`reader`** is the `ReaderOptions` the block was read with, for text that
+    reads back as the same text under them. With `backslashes_as_written` a
+    backslash the reader set, and the punctuation after it, are written as
+    they are (CommonMark would have them escaped again, and a second backslash
+    on screen). With `show_link_destinations` the ` (destination)` the reader
+    set after a link's text is left out, and a title in it is the link's
+    title: the link writes `](destination "title")` once. `None` (or options
+    with neither) is the writing there has always been.
     """
     if isinstance(block, MarkdownRule):
         return "---"
@@ -1606,8 +1773,8 @@ def selection_markdown(
         ticks = _ticks(block.text, 3)
         return f"{ticks}{block.language}\n{block.text[start:end]}\n{ticks}"
     if isinstance(block, MarkdownTable):
-        return _table_markdown(block, start, end, _marks(BlockKind.PARAGRAPH, theme))
-    body = _inline(block, start, end, _marks(block.kind, theme))
+        return _table_markdown(block, start, end, _marks(BlockKind.PARAGRAPH, theme), reader)
+    body = _inline(block, start, end, _marks(block.kind, theme), reader)
     prefix, heading = source_prefix(first_line)[0], block.kind.name.startswith("HEADING")
     hashes = "#" * int(block.kind.name[-1]) + " " if heading else ""
     lead = "" if block.kind is BlockKind.CODE else prefix + hashes

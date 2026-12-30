@@ -9,7 +9,7 @@ import pytest
 
 from imscribe import typesetter
 from imscribe.theme import Theme
-from imscribe.typeset_markdown import MarkdownStream
+from imscribe.typeset_markdown import CopySource, MarkdownStream, parse_markdown
 from imscribe.ui.typeset_stream_view import TypesetStreamView
 from imscribe.ui.typeset_view import COPY_FORMATS, TypesetView
 
@@ -44,3 +44,26 @@ def test_the_setting_is_checked_and_a_stream_view_takes_it() -> None:
     assert view.copy_format == "markdown" and view.set_copy_format("text")
     with pytest.raises(ValueError, match="copy_format"):
         view.set_copy_format("html")
+
+
+@pytest.mark.parametrize(("options", "want"), CASES)
+def test_a_view_of_blocks_with_a_copy_source_writes_the_chosen_format_too(
+    monkeypatch: pytest.MonkeyPatch, fake_keys: Any, options: dict[str, object], want: str
+) -> None:
+    document = parse_markdown("**b**", THEME)
+    view = TypesetView(theme=THEME, **options)  # type: ignore[arg-type]
+    view.set_document(document.blocks, copy_source=CopySource("**b**", document.sources))
+    view.select_all()
+    clipboard = fake_keys()
+    monkeypatch.setattr(TypesetView, "selected_text", lambda self: "plain")
+    view.copy()
+    view.handle_keys()
+    assert clipboard == [want, want]
+    # A part of it, through the same two paths, is Markdown and not the whole block.
+    view.set_copy_format("markdown")
+    view.copy_as = None
+    view.select(((0, 0), (0, 1)))
+    clipboard.clear()
+    view.copy()
+    view.handle_keys()
+    assert clipboard == ["**b**", "**b**"]
