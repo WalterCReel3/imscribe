@@ -1824,16 +1824,42 @@ Markdown that keeps bold, code, links, lists and formulas.
 | Test 12: "pin" CRLF | pinned as it is: a whole piece keeps `\r\n`, a piece written anew has `\n`, and the blank line **between** pieces is an `\n` even after a `\r\n` (so two CRLF parts do not join byte for byte) |
 | 0.5.0, `requires_dist` as 0.4.0 | the same; nothing here touches drawing, and the imgui-bundle and imtypeset pins do not move |
 
-**Open, found while answering the ask's section 6 and not changed**: marks of a
-partial copy of a heading are told from the **view's** theme, not from the
-block's own style. With one theme for parse and view they are right (H1 is
-bold, so its bold has no mark; H6 is italic, so its italic has none); a view
-whose theme is not the one a part was parsed with (pptmstr's `demoted(n)`, a
-heading set as another level, with the kind kept) gets them from the wrong
-base (`# alpha **bold** *it*` selected in part gave `# pha *bold* it en`).
-`tests/test_copy_source.py` pins what it does. Telling the base face from
-`block.style` would fix it and would change `selection_markdown` for string-fed
-views too, so it is the lead's and the operator's to say.
+**Resolved in 0.5.1** (found while answering the ask's section 6, left open in
+0.5.0): the marks of a partial copy of a heading were told from the **view's**
+theme and not from the block's own style. With one theme for parse and view
+they were right (H1 is bold, so its bold has no mark; H6 is italic, so its
+italic has none); a view whose theme is not the one a part was parsed with
+(pptmstr's `demoted(n)`, a heading set as another level, with the kind kept)
+got them from the wrong base (`# alpha **bold** *it* end`, parsed demoted by 5
+and shown demoted by 0, selected in part gave `# pha *bold* it en`).
+
+- **The fix.** `_marks(kind, theme, style)` builds the marks from the block's own
+  style: `Theme.face_for` reads one thing per kind, `self.style(kind).font.face`
+  (read in full), so when the block's face is not the view theme's for that kind
+  the marks are told against `dataclasses.replace(theme, blocks={**theme.blocks,
+  kind: block.style})`. The result is `# pha **bold** it en` for blocks parsed
+  demoted by 5 and `# pha bold *it* en` for blocks parsed demoted by 0, in a
+  view of either theme. The test that pinned the wrong strings changed to the
+  right ones and is the one existing assertion that did; two tests are new.
+- **Why a string-fed view is unchanged.** Its blocks are parsed with the view's
+  own theme, so `block.style.font.face` is `theme.style(kind).font.face`, the
+  test is false, and `_marks` answers from `theme` as before. The same holds
+  for a block view whose blocks were parsed with the view's own theme. Only a
+  block whose face differs from the view's for its kind is told differently.
+- **A table is as it was.** Its cells are told from the paragraph marks of the
+  view's theme (a documented limit): a table block carries the TABLE style and
+  not the PARAGRAPH style its marks are told from, so there is no own style to
+  use, and a change to the TABLE style would move string-fed output.
+- **The differential.** 4750c59 (extracted with `git archive`) and this tree,
+  each in its own process, over three corpora (headings 1 to 6, links, code,
+  a formula, a list, a table, a quote and a fence; the same with CRLF; a
+  backslash and link-destination text, an indented code block and a rule),
+  three themes (the default, and `demoted(1)` and `demoted(5)` used for both
+  parse and view), reader options off, `show_link_destinations` with
+  `backslashes_as_written`, and `html_as_text`, a string-fed view and a block
+  view with a `CopySource` for each: 810 selections (all of a view, and 14 random
+  ones each), `selected_markdown` and `selected_source` compared: **0 differ**
+  (801 of the copies non-empty, 225 with a `\r\n` in them).
 
 ### What a host must do, and what is not covered
 
@@ -1942,6 +1968,11 @@ the tag is pushed: if the operator wants the rule followed, the number is
 0.4.1 in `pyproject.toml`, `imscribe/__init__.py`, `CHANGELOG.md` and README,
 and the pptmstr pin follows. **The tag `v0.5.0` is the owner's to push**, and
 nothing here says 0.5.0 is released.
+
+**0.5.1** is the fix above: no name is added, removed or changed and no pin
+moves, so it is the last number by the written rule, and a fix takes the last
+number. Nothing here says 0.5.1 is released; the tag `v0.5.1` is the owner's to
+push.
 
 **Not run** (said so that nobody reads the section as more): nothing was
 drawn in a window; the tests stub `selected_text` (which needs the fonts) and

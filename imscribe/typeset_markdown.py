@@ -1568,8 +1568,18 @@ def source_prefix(first_line: str, code: bool = False) -> tuple[str, Callable[[s
     return prefix, strip
 
 
-def _marks(kind: BlockKind, theme: Theme) -> dict[int, str]:
-    """The emphasis mark of each face in a `kind` block; its own base face has none."""
+def _marks(kind: BlockKind, theme: Theme, style: BlockStyle | None = None) -> dict[int, str]:
+    """
+    The emphasis mark of each face in a `kind` block; its own base face has none.
+
+    The base is the face of `style`, the block's own, when it is given: a
+    block parsed with another theme (pptmstr's `demoted(n)`, a heading set as
+    another level with its kind kept) set its runs against that style, and
+    `Theme.face_for` reads nothing else per kind. When it is the view's own
+    face for `kind`, or not given, `theme` answers as it always did.
+    """
+    if style is not None and style.font.face != theme.style(kind).font.face:
+        theme = replace(theme, blocks={**theme.blocks, kind: style})
     flags = ((0, 0, ""), (1, 0, "**"), (0, 1, "*"), (1, 1, "***"))
     made = [(theme.face_for(kind, Emphasis(bold=bool(b), italic=bool(i))), m) for b, i, m in flags]
     return {face_role(face): mark for face, mark in reversed(made)}  # the first mark of a face wins
@@ -1826,7 +1836,7 @@ def selection_markdown(
         return f"{ticks}{block.language}\n{block.text[start:end]}\n{ticks}"
     if isinstance(block, MarkdownTable):
         return _table_markdown(block, start, end, _marks(BlockKind.PARAGRAPH, theme), reader)
-    body = _inline(block, start, end, _marks(block.kind, theme), reader)
+    body = _inline(block, start, end, _marks(block.kind, theme, block.style), reader)
     prefix, heading = source_prefix(first_line)[0], block.kind.name.startswith("HEADING")
     hashes = "#" * int(block.kind.name[-1]) + " " if heading else ""
     lead = "" if block.kind is BlockKind.CODE else prefix + hashes

@@ -7,6 +7,24 @@ the first change after 0.2.0; earlier history is in `docs/status.md`,
 
 ## [Unreleased]
 
+## [0.5.1] - unreleased
+
+A fix to 0.5.0's Markdown copy, on the tag `v0.5.1`, **which is the owner's to
+push**. No name is added or changed; `requires_dist` is as in 0.5.0.
+
+### Fixed
+
+- A partial Markdown copy of a heading set as another level (pptmstr's
+  `demoted(n)`: the kind is kept and the style is another level's) told its
+  emphasis marks from the **view's** theme and not from the block's own style,
+  so a block parsed with one theme and shown in another got its bold and italic
+  marks from the wrong base (`# alpha **bold** *it* end` parsed demoted by 5
+  and shown in a theme demoted by 0 copied as `# pha *bold* it en`; it is now
+  `# pha **bold** it en`). `selection_markdown` takes the base face from
+  `block.style`. A string-fed view, and a block view whose blocks were parsed
+  with the view's own theme, copy byte for byte as 0.5.0 did. A table's cells
+  are as they were.
+
 ## [0.5.0] - unreleased
 
 The version is the lead's choice, because the release adds public API
