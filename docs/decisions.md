@@ -1785,13 +1785,10 @@ without a span did the same for a view that had the others. Written by the
 lead's rulings and the pptmstr session's written ask; the operator may reverse
 any row, and all of it is reversible until the tag `v0.5.0` is pushed.
 
-**The operator's ruling** (relayed through the lead, not read by the builders):
-decision `dq-eb64573e2325`, put to the operator as "imscribe gets a small
-change, so a view built by its host can also be handed the host's Markdown
-source, and then a release", answered **"2: in imscribe"**, over pptmstr
-copying the algorithm itself and over copying whole blocks only. Ctrl+C on any
-selection, even part of a paragraph, is to give Markdown that keeps bold, code,
-links, lists and formulas.
+**Decided** (`dq-eb64573e2325`): the Markdown copy is built in imscribe, for
+any host, rather than pptmstr copying the algorithm itself or copying whole
+blocks only. Copying any selection, including part of a paragraph, gives
+Markdown that keeps bold, code, links, lists and formulas.
 
 ### What was built
 
