@@ -315,6 +315,26 @@ def _inline_knowing_the_end(state: StateCore) -> None:
     env[_END_IS_OPEN] = False
 
 
+def _trim_inline_ends(state: StateCore) -> None:
+    """
+    Take the white space off both ends of every inline token's content, all of it.
+
+    markdown-it-py through 4.3 stripped a paragraph's, a heading's and a table
+    cell's content with `str.strip`, which is every character `str.isspace`
+    is true of. 4.4.0 strips only what CommonMark names (spaces and tabs) and
+    keeps the rest, a no-break space first among them (its changelog, #469).
+    That is the specification's own reading, and this library does not read
+    it so: white space at either end of a block is nothing, whatever it is
+    (`imtypeset` sets it so, and `imscribe.typeset_markdown.text_as_set` says
+    what the screen does), and the text a reader found under 4.2 and 4.3 is
+    what every description and copy has been made of. Under those two this
+    changes nothing, because the content is already stripped.
+    """
+    for token in state.tokens:
+        if token.type == "inline":
+            token.content = token.content.strip()
+
+
 def _math_block(state: StateBlock, start_line: int, end_line: int, silent: bool) -> bool:
     """
     A display formula: a `$$` line to the next `$$` line, or one `$$ ... $$` line.
@@ -564,6 +584,7 @@ def _build_parser(
     `_written_cell_pipes` in front of the core's inline rule.
     """
     parser = MarkdownIt("commonmark").enable("table")
+    parser.core.ruler.before("inline", "trim_inline_ends", _trim_inline_ends)
     parser.inline.ruler.at("emphasis", _asterisk_only_emphasis)
     if written_stars:
         parser.inline.ruler.before("emphasis", "written_stars", _written_stars)

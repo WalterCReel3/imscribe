@@ -198,6 +198,7 @@ from imscribe.markdown_rules import _math_inline as _math_inline
 from imscribe.markdown_rules import _parse as _parse
 from imscribe.markdown_rules import _parser as _parser
 from imscribe.markdown_rules import _span as _span
+from imscribe.markdown_rules import _trim_inline_ends as _trim_inline_ends
 from imscribe.nodes import (
     EJECT_PENALTY,
     INF_PENALTY,
@@ -1407,6 +1408,30 @@ class _Fence:
     last: bool = True
 
 
+def _in_the_fence(source: str, math: bool, index: int, end: int) -> bool:
+    r"""
+    Whether the unended last line of `source` is a line of the fence at `tokens[index]`.
+
+    The line is the fence's when the parser's range for the fence reaches it
+    and it is something the fence keeps: a content line with something on
+    it, or the line that closes the fence. One that is blank (after the
+    containers' own marks are taken off) is the containers', as markdown-it-py
+    4.2 and 4.3 read it; 4.4.0 puts it in the fence's range and content
+    (#516). To tell the two without asking the version, the same source is
+    read again with its newline, which all three versions read as a blank
+    content line of an unclosed fence: the fence's range does not reach the
+    line, and a blank last content line is then the one to drop.
+    """
+    if end < source.count("\n") + 1:
+        return True
+    ended = _parse(_parser(False, math), source + "\n")
+    if index >= len(ended) or ended[index].type != "fence" or not ended[index].map:
+        return True
+    lines = str(ended[index].content).split("\n")[:-1]
+    span = int(ended[index].map[1]) - int(ended[index].map[0])
+    return not lines or span > len(lines) + 1 or bool(lines[-1].strip(" \t"))
+
+
 def _leading_fence(
     source: str,
     theme: Theme,
@@ -1509,12 +1534,20 @@ def _leading_fence(
         return None
     if not shape and token.level != 0:
         return None
-    lines = _code_lines(str(token.content), theme.style(BlockKind.CODE).font.key, theme, resolve)
+    content = str(token.content)
+    end = int(token.map[1])
+    if verbatim and unfinished and not _in_the_fence(source, math, index, end):
+        # markdown-it-py 4.4.0 keeps an unended blank last line in a container
+        # in the fence (its changelog, #516); 4.2 and 4.3 did not, and this
+        # reads the text as it stands the same under all three.
+        end -= 1
+        content = content[: content.rfind("\n") + 1]
+    lines = _code_lines(content, theme.style(BlockKind.CODE).font.key, theme, resolve)
     return _Fence(
         lines=lines,
         language=str(token.info).strip(),
-        closed=int(token.map[1]) - int(token.map[0]) > len(lines) + 1,
-        end=int(token.map[1]),
+        closed=end - int(token.map[0]) > len(lines) + 1,
+        end=end,
         outer_end=int(tokens[0].map[1]) if tokens[0].map else 0,
         last=all(later.type in _CONTAINER_CLOSES for later in tokens[index + 1 :]),
     )

@@ -1965,3 +1965,36 @@ dev-tool policy change asked for by the coordinator. The cap is raised by
 running the new mypy on the tree first. **Not run:** mypy 2.5.x is not
 installed on the build machine (no network), so the typing fix is checked
 against 2.4.x only and has not been shown to silence 2.5's error.
+
+### Reads the same under markdown-it-py 4.4.0 (2026-12-31)
+
+A fresh install takes markdown-it-py 4.4.0 (released 2026-12-16); the build
+had run 4.2.0. Two tests failed under it, and failed the same at `d03a757`
+(0.4.0), so this predates 0.5.0. Both causes were confirmed against the
+parser, under 4.2.0, 4.3.0 (identical) and 4.4.0.
+
+1. **A trailing no-break space.** 4.4.0 keeps non-ASCII white space at either
+   end of a paragraph's, a heading's or a cell's content (upstream #469); 4.2
+   and 4.3 stripped it with `str.strip`. The direct reader set it as a last
+   space (leading ones it already dropped), so `'...!&'` against `'...!& '`.
+   Choice: **the text users saw is right** (the no-break space dropped), as
+   imtypeset's own rule and `text_as_set` say white space at either end of a
+   block is nothing. `_trim_inline_ends`, a core rule placed before `inline`
+   in `markdown_rules._build_parser`, strips the content again, so both the
+   old and the direct path and the source spans read what they read under 4.2.
+   Under 4.2 and 4.3 it changes nothing (the content is already stripped).
+2. **A fence's last line.** 4.4.0 keeps an unended blank last line of a quote
+   or item in an unclosed fence's line range and content (#516; 4.2 did not),
+   so `_leading_fence(..., verbatim=True)` returned an `end` one too many and
+   `closed` true. Choice: **read from the text as it stands**, not from the
+   token's range: `_in_the_fence` reads the same source with its newline, which
+   all three versions read alike, and takes the line back off when it is blank
+   and the fence does not close on it. The test's `3` stands; it did not
+   over-specify. Checked by reading 30,684 fuzzed cases (plain, quote and item
+   openers, with and without `verbatim`) the same under all three versions and
+   as 4.2 read them before the change.
+
+No runtime cap: `markdown-it-py>=4.1` is as it was. The rest of 4.4.0's
+changelog was looked for in the suite (#504, #514, #482, #491, #480); what
+that found is in the commit message and the task's result. The floor in
+`pyproject.toml` is unchanged.

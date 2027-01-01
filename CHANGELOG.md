@@ -71,6 +71,16 @@ touches drawing).
   equal. Fixed for the copy map only: it is replaced at every call. What
   `source_of` answers for blocks handed with `sources` is unchanged, since
   changing it would move `source_of`, which hosts read.
+- Reads the same under markdown-it-py 4.4.0 as under 4.2 and 4.3. Two
+  tests failed on main (0.4.0) under 4.4.0, which a fresh install takes.
+  4.4.0 keeps a no-break (or any non-ASCII) white space at either end of a
+  paragraph, heading or table cell, where 4.2 and 4.3 stripped it; it is
+  stripped here as it was (`_trim_inline_ends`), so a paragraph that ends in
+  one is no longer described with a trailing space. And 4.4.0 puts an
+  unended blank last line of a quote or item into a fence's line range, so
+  `_leading_fence(..., verbatim=True)` read the fence a line too long and
+  called it closed; it is read from the text as it stands again. No
+  dependency gained a cap.
 
 ### Changed (development)
 

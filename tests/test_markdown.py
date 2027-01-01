@@ -72,6 +72,7 @@ from imscribe.style import (
     parse_font_key,
     space_factor_after,
 )
+from imscribe.typeset_markdown import describe_markdown
 
 # Chosen so every expected number below can be done in the head: a glyph is 10
 # wide, a space is 8, and the only kerned pair is "To".
@@ -1678,6 +1679,13 @@ _ITEM_SHAPE = (("bullet_list_open", "-"), ("list_item_open", "-"), ("hr", "***")
         ("> ***\n> ~~~\n> \n>", _QUOTE_SHAPE, [""], 3, 4, True),
         # ... and with its newline it is both's.
         ("> ***\n> ~~~\n> \n>\n", _QUOTE_SHAPE, ["", ""], 4, 4, True),
+        # Blank after the quote's mark and unended: the quote's, not the fence's, whatever the
+        # blank is made of (markdown-it-py 4.4.0 puts it in the fence; 4.2 and 4.3 did not).
+        ("> ***\n> ~~~\n> a\n>  ", _QUOTE_SHAPE, ["a"], 3, 4, True),
+        ("> ***\n> ~~~\n>\t", _QUOTE_SHAPE, [], 2, 3, True),
+        # ... and an unended line that closes the fence, or has something on it, is the fence's.
+        ("> ***\n> ~~~\n> a\n> ~~~", _QUOTE_SHAPE, ["a"], 4, 4, True),
+        ("> ***\n> ~~~\n> a\n> b", _QUOTE_SHAPE, ["a", "b"], 4, 4, True),
         ("- ***\n  ```\n  a\n  b", _ITEM_SHAPE, ["a", "b"], 4, 4, True),
         # Not indented far enough: out of the item, and a block of its own.
         ("- ***\n  ```\n  a\n2", _ITEM_SHAPE, ["a"], 3, 3, False),
@@ -1706,6 +1714,36 @@ def test_a_fence_under_an_opener_is_read_exactly_as_the_text_stands(
     assert found is not None
     assert [text_of(line) for line in found.lines] == lines
     assert (found.end, found.outer_end, found.last) == (end, outer_end, last)
+
+
+@pytest.mark.parametrize(
+    ("source", "texts"),
+    [
+        ("a\xa0", ["a"]),
+        ("\xa0a\xa0", ["a"]),
+        ("a \u3000\xa0", ["a"]),
+        ("# h\u2003", ["h"]),
+        ("- a\xa0\n- \xa0b", ["a", "b"]),
+        ("> a\xa0", ["a"]),
+        ("**a**\xa0", ["a"]),
+        ("a\\\n\xa0", ["a\\"]),
+        ("| a\xa0 | \u3000b |\n|-|-|\n| c | d\u2003 |\n", ["a\tb\nc\td"]),
+    ],
+)
+def test_white_space_at_the_ends_of_a_block_is_nothing_whatever_it_is(
+    source: str, texts: list[str], theme: Theme
+) -> None:
+    """
+    markdown-it-py 4.4.0 keeps a no-break space at either end of a paragraph or a heading.
+
+    4.2 and 4.3 stripped every character `str.isspace` is true of, and what a
+    user has seen since is that; `_trim_inline_ends` says it again whichever
+    version is installed. The parser's inline content and the text a view is
+    described as are the same under all three.
+    """
+    inlines = [t for t in _tokens(source) if t.type == "inline"]
+    assert inlines and all(t.content == t.content.strip() for t in inlines)
+    assert describe_markdown(source, theme).texts == texts
 
 
 def test_a_fence_in_another_top_level_block_is_not_the_opener_s_fence(theme: Theme) -> None:
