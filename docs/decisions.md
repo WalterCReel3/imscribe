@@ -1966,35 +1966,91 @@ running the new mypy on the tree first. **Not run:** mypy 2.5.x is not
 installed on the build machine (no network), so the typing fix is checked
 against 2.4.x only and has not been shown to silence 2.5's error.
 
-### Reads the same under markdown-it-py 4.4.0 (2026-12-31)
+### Reads the same under markdown-it-py 4.4.0, except where recorded (2026-12-31, corrected 2027-01-01)
 
 A fresh install takes markdown-it-py 4.4.0 (released 2026-12-16); the build
 had run 4.2.0. Two tests failed under it, and failed the same at `d03a757`
 (0.4.0), so this predates 0.5.0. Both causes were confirmed against the
-parser, under 4.2.0, 4.3.0 (identical) and 4.4.0.
+parser under 4.2.0, 4.3.0 and 4.4.0. The first version of this section (and
+of its CHANGELOG entry) said the trim "changes nothing under 4.2 and 4.3"
+and that 4.3 stripped with `str.strip`; the review (`hmc-review-mdit44`)
+found that false and a differential run confirmed it, so both are corrected
+here.
 
-1. **A trailing no-break space.** 4.4.0 keeps non-ASCII white space at either
-   end of a paragraph's, a heading's or a cell's content (upstream #469); 4.2
-   and 4.3 stripped it with `str.strip`. The direct reader set it as a last
-   space (leading ones it already dropped), so `'...!&'` against `'...!& '`.
-   Choice: **the text users saw is right** (the no-break space dropped), as
-   imtypeset's own rule and `text_as_set` say white space at either end of a
-   block is nothing. `_trim_inline_ends`, a core rule placed before `inline`
-   in `markdown_rules._build_parser`, strips the content again, so both the
-   old and the direct path and the source spans read what they read under 4.2.
-   Under 4.2 and 4.3 it changes nothing (the content is already stripped).
-2. **A fence's last line.** 4.4.0 keeps an unended blank last line of a quote
-   or item in an unclosed fence's line range and content (#516; 4.2 did not),
-   so `_leading_fence(..., verbatim=True)` returned an `end` one too many and
-   `closed` true. Choice: **read from the text as it stands**, not from the
-   token's range: `_in_the_fence` reads the same source with its newline, which
-   all three versions read alike, and takes the line back off when it is blank
-   and the fence does not close on it. The test's `3` stands; it did not
-   over-specify. Checked by reading 30,684 fuzzed cases (plain, quote and item
-   openers, with and without `verbatim`) the same under all three versions and
-   as 4.2 read them before the change.
+1. **White space at a block's ends.** What each version strips from a
+   paragraph's, a heading's and a table cell's content:
 
-No runtime cap: `markdown-it-py>=4.1` is as it was. The rest of 4.4.0's
-changelog was looked for in the suite (#504, #514, #482, #491, #480); what
-that found is in the commit message and the task's result. The floor in
-`pyproject.toml` is unchanged.
+   | markdown-it-py | paragraph, heading | table cell |
+   |---|---|---|
+   | 4.2.0 | `str.strip` | `str.strip` |
+   | 4.3.0 | `mdTrim`: `str.strip` minus U+0085 and U+001C to U+001F | `mdTrim` |
+   | 4.4.0 | `" \t\n\r"` only (#469) | `mdTrim` |
+
+   4.4.0's paragraph therefore ends in a no-break space where 4.2.0's does
+   not, which set a last space in the direct reader (`'...!&'` against
+   `'...!& '`), and 4.3.0's kept U+0085 and U+001C to U+001F.
+   Choice: **`str.strip`, the 4.2.0 reading**, because it is what
+   imtypeset's own rule and `text_as_set` say (white space at either end of
+   a block is nothing, whatever `str.isspace` is true of) and what the
+   screen does. `_trim_inline_ends`, a core rule before `inline` in
+   `markdown_rules._build_parser`, strips every inline token's content
+   again. Under 4.2.0 it changes nothing; under 4.3.0 it changes a block
+   that begins or ends with U+0085 or U+001C to U+001F (0.5.0 drops them,
+   as 4.2.0 did, and 4.3.0 did not); under 4.4.0 it changes a block that
+   begins or ends with any non-ASCII white space. It cannot reach a
+   table's rows, because it runs after the block rules (below).
+2. **A fence's last line (#516).** In 4.4.0 an unclosed fence takes an
+   unended blank last line of a container into its range and its content
+   (4.2.0 and 4.3.0 stopped the fence before it: `fence.py` there breaks
+   when a line begins at the end of the text, and 4.4.0 continues). Only a
+   quote can make that line a line (in an item a whitespace-only unended
+   line is not a line at all). It gave the fence's `BlockSource.span` one
+   line too many (`"> ~~~\n> a\n>"`) and the code block a last line of the
+   spaces on it (`"> ~~~\n> a\n>  "`), through `build_document`,
+   `parse_markdown` and the stream. The first version of this section
+   fixed only `_leading_fence(verbatim=True)`, which no code of the library
+   calls. The fix is now in the parser: `_fence_keeping_no_unended_blank_line`
+   wraps the fence rule and, when the fence's last line is one that begins at
+   the end of the source (blank after its containers' marks, so it cannot be
+   the closing line), takes it back out of the range and the content, as
+   4.2.0 and 4.3.0 gave. `_leading_fence`'s own correction (`_in_the_fence`,
+   a second parse of the source with its newline) is redundant and removed.
+
+**What was run** (throwaway scripts, not in the tree): 21,162 sources, from
+random atoms (containers, fences, unended last lines, table rows, `\\`
+and spaces before a newline, HTML comments, entities) and from products of
+container openers, fence markers, bodies and last lines, and of 19
+white-space characters at the edge of each of 15 block shapes, each read 14
+ways by `build_document` (references and `more_may_follow` on and off),
+`parse_markdown` (those with math on and off) and `MarkdownStream` (cut at
+random places, live and closed; blocks, texts, sources and how many blocks
+are committed at each step), and compared across the three versions.
+Before the parser fix, 801 sources (besides the ones below) read differently
+under 4.4.0 than under 4.2.0 and now do not: 154 of them in `build_document`
+and `parse_markdown` too, the other 647 only in a state of the stream between
+two pieces.
+
+**The differences that remain, not normalised**, pending the operator's
+choice (normalise to the 4.2.0 reading, accept 4.4.0's, or a follow-up):
+
+- **#482**: a backslash, spaces and a newline (`"a\\  \nb"`) is a hard break
+  under 4.4.0 and a literal backslash and a soft break under 4.2.0 and
+  4.3.0. 427 of the 457 sources that differ contain it (25 of 7,692 in the
+  first, smaller run).
+- **#478**: an HTML comment that holds `--` is inline HTML under 4.4.0 and
+  text under 4.2.0 and 4.3.0. 52 of the 457 (2 of 7,692).
+- **A table row that ends in U+0085 or U+001C to U+001F** (`"| a | b |\x85"`
+  over a delimiter row): a table under 4.2.0, a paragraph under 4.3.0 and
+  4.4.0, whose row and cell rules use `mdTrim`. The trim runs after the block
+  rule and cannot restore it. 30 sources, and the only ones 4.2.0 and 4.3.0
+  read differently.
+
+Those are the only differences: every one of the 457 sources that read
+differently under 4.4.0 than under 4.2.0 (and the 30 under 4.3.0) reads
+identically under all three once those three triggers are rewritten away.
+That makes "read the same under 4.4.0" true of everything but these three.
+For the counts per pair: 4.2.0 against 4.3.0, 30 sources (all the table
+rows); 4.2.0 against 4.4.0, 457; 4.3.0 against 4.4.0, 427. No runtime cap:
+`markdown-it-py>=4.1` is as it was. The rest of 4.4.0's changelog (#504,
+#514, #491, #480) was looked for in the fuzz atoms and nothing differed; it
+was not read as a list, and the suite does not pin it.

@@ -316,23 +316,69 @@ def _inline_knowing_the_end(state: StateCore) -> None:
 
 
 def _trim_inline_ends(state: StateCore) -> None:
-    """
+    r"""
     Take the white space off both ends of every inline token's content, all of it.
 
-    markdown-it-py through 4.3 stripped a paragraph's, a heading's and a table
-    cell's content with `str.strip`, which is every character `str.isspace`
-    is true of. 4.4.0 strips only what CommonMark names (spaces and tabs) and
-    keeps the rest, a no-break space first among them (its changelog, #469).
-    That is the specification's own reading, and this library does not read
-    it so: white space at either end of a block is nothing, whatever it is
-    (`imtypeset` sets it so, and `imscribe.typeset_markdown.text_as_set` says
-    what the screen does), and the text a reader found under 4.2 and 4.3 is
-    what every description and copy has been made of. Under those two this
-    changes nothing, because the content is already stripped.
+    This is `str.strip`: every character `str.isspace` is true of, which is
+    what markdown-it-py 4.2.0 stripped a paragraph's, a heading's and a
+    table cell's content with, and what `imtypeset` sets (white space at
+    either end of a block is nothing) and `imscribe.typeset_markdown.text_as_set`
+    says of the screen. The releases since differ, and it makes them read as
+    4.2.0 did:
+
+    - 4.3.0 stripped with `mdTrim`, `str.strip` minus U+0085 and U+001C to
+      U+001F, so `"a\x85"` kept its last character. This drops it, as 4.2.0
+      did: under 4.3.0 it changes a paragraph, a heading or a cell that
+      begins or ends with one of those five, and nothing else.
+    - 4.4.0 strips only `" \t\n\r"` from a paragraph and a heading, keeping
+      a no-break space and the rest at either end (its changelog, #469). This
+      drops them, so a paragraph that ends in one is not described with a
+      trailing space. A table cell is still `mdTrim` in 4.4.0, as in 4.3.0.
+
+    Under 4.2.0 the content is already stripped and this changes nothing. It
+    runs after the block rules, so it cannot change which lines are a block: a
+    table row that ends in U+0085 is a table under 4.2.0 and not under 4.3.0
+    or 4.4.0, and stays so (`docs/decisions.md`).
     """
     for token in state.tokens:
         if token.type == "inline":
             token.content = token.content.strip()
+
+
+def _fence_keeping_no_unended_blank_line(fence: Any) -> Any:
+    """
+    `fence`, read as markdown-it-py 4.2.0 and 4.3.0 read it at the end of the source.
+
+    A fence that is not closed takes the lines of its container to the
+    container's end. When the source's last line has nothing on it after the
+    containers' own marks (`"> ~~~\n> a\n>"`, or `>` and spaces or a tab) and
+    does not end in a newline, 4.2.0 and 4.3.0 stopped the fence before it: the
+    line is not part of the fence's range or its content. 4.4.0 keeps it in
+    both (its changelog, #516), so the fence's `BlockSource.span` ends a line
+    later, and the code block gets a last line of the spaces that were on it.
+    This puts the line back out: the fence ends where it did, the container
+    is left to consume the line as before, and the content is cut to match.
+
+    The line can only be in the range of a fence that is not closed (a closing
+    line has its marker on it), and a line that is there and blank after the
+    marks is the last of the source, which is also what 4.2.0 tests (a line
+    that begins at the end of the text). Under 4.2.0 and 4.3.0 no fence
+    reaches such a line and this changes nothing.
+    """
+
+    def rule(state: StateBlock, start_line: int, end_line: int, silent: bool) -> bool:
+        found: bool = fence(state, start_line, end_line, silent)
+        if not found or silent:
+            return found
+        last = state.line - 1
+        if last > start_line and state.bMarks[last] + state.tShift[last] == len(state.src):
+            token = state.tokens[-1]
+            state.line = last
+            token.map = [start_line, last]
+            token.content = state.getLines(start_line + 1, last, state.sCount[start_line], True)
+        return True
+
+    return rule
 
 
 def _math_block(state: StateBlock, start_line: int, end_line: int, silent: bool) -> bool:
@@ -585,6 +631,11 @@ def _build_parser(
     """
     parser = MarkdownIt("commonmark").enable("table")
     parser.core.ruler.before("inline", "trim_inline_ends", _trim_inline_ends)
+    rules = parser.block.ruler.__rules__
+    fence = next(rule for rule in rules if rule.name == "fence")
+    parser.block.ruler.at(
+        "fence", _fence_keeping_no_unended_blank_line(fence.fn), {"alt": fence.alt}
+    )
     parser.inline.ruler.at("emphasis", _asterisk_only_emphasis)
     if written_stars:
         parser.inline.ruler.before("emphasis", "written_stars", _written_stars)

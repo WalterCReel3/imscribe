@@ -71,16 +71,24 @@ touches drawing).
   equal. Fixed for the copy map only: it is replaced at every call. What
   `source_of` answers for blocks handed with `sources` is unchanged, since
   changing it would move `source_of`, which hosts read.
-- Reads the same under markdown-it-py 4.4.0 as under 4.2 and 4.3. Two
-  tests failed on main (0.4.0) under 4.4.0, which a fresh install takes.
-  4.4.0 keeps a no-break (or any non-ASCII) white space at either end of a
-  paragraph, heading or table cell, where 4.2 and 4.3 stripped it; it is
-  stripped here as it was (`_trim_inline_ends`), so a paragraph that ends in
-  one is no longer described with a trailing space. And 4.4.0 puts an
-  unended blank last line of a quote or item into a fence's line range, so
-  `_leading_fence(..., verbatim=True)` read the fence a line too long and
-  called it closed; it is read from the text as it stands again. No
-  dependency gained a cap.
+- Two failures under markdown-it-py 4.4.0 (what a fresh install takes) are
+  fixed in the parser; both predate 0.5.0 (they failed on main too), and no
+  dependency gained a cap. A paragraph, heading or cell that begins or ends
+  in white space is read as 4.2.0 read it (`_trim_inline_ends`, every
+  character `str.isspace` is true of, as `imtypeset` sets it). 4.4.0 keeps a
+  no-break space and the rest there (#469), so a paragraph ending in one was
+  described with a trailing space. 4.3.0's own `mdTrim` kept U+0085 and
+  U+001C to U+001F at a block's edge, which 4.2.0 did not and the screen
+  does not, and 0.5.0 drops them, as 4.2.0 did. And an unclosed fence in a
+  quote no longer takes the source's unended blank last line into its range
+  and its content (#516, 4.4.0): the fence's `BlockSource.span` and its
+  code lines are the same under 4.2, 4.3 and 4.4 (`_leading_fence` reads it
+  from the parser again, and needs no correction of its own). It is not yet
+  the same for every source: a backslash, spaces and a newline (#482: a
+  hard break under 4.4.0) and an HTML comment holding `--` (#478: inline
+  HTML under 4.4.0) still read as 4.4.0 reads them, and a table row that
+  ends in U+0085 or U+001C to U+001F is not a table under 4.3.0 and 4.4.0
+  (`docs/decisions.md` has the counts and what is pending).
 
 ### Changed (development)
 
