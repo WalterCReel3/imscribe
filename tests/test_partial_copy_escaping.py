@@ -20,15 +20,21 @@ Pure Python: nothing here draws, so nothing is skipped without the library.
 
 from __future__ import annotations
 
+import os
+
 import pytest
 
+import imscribe.typeset_markdown as markdown
+from imscribe import typesetter
 from imscribe.theme import Theme
 from imscribe.typeset_markdown import (
+    CopySource,
     MarkdownText,
     ReaderOptions,
     parse_markdown,
     selection_markdown,
 )
+from imscribe.ui.typeset_view import TypesetView
 
 THEME = Theme.build()
 
@@ -338,3 +344,161 @@ def test_the_copy_of_any_selection_reads_back_as_the_selection(source: str, name
     assert (
         not failures
     ), f"{name}: {len(failures)} selections of {text!r} do not read back, first: {failures[:3]}"
+
+
+# --- 5. `$` under a reading with math off, and a lone backtick ----
+#
+# A view that reads with math off (pptmstr does) never reads `$` as a mark, so
+# its copy leaves it bare; `selection_markdown`, which does not know the setting,
+# still protects it. Under the private `_selection_markdown` (`math` is the
+# view's own setting) a backtick run shorter than three, alone in the selection
+# and with no code span in it, cannot pair with anything and is bare. The
+# default reader is not touched (dq-a22ee3fbdc34).
+
+
+def _private(source: str, selected: str, reader: ReaderOptions | None, *, math: bool) -> str:
+    """`selected` out of `source`'s block (read with math off), through the private copy."""
+    (block,) = parse_markdown(source, THEME, reader=reader).blocks
+    assert isinstance(block, MarkdownText)
+    start = block.text.index(selected)
+    return markdown._selection_markdown(
+        block, start, start + len(selected), THEME, "", reader, math
+    )
+
+
+DOLLARS = [
+    ("costs $5 now", "costs $5", "costs $5"),
+    ("$x$ y", "$x$", "$x$"),
+    ("pay $5 or $6 now", "$5 or $6", "$5 or $6"),
+]
+
+
+@pytest.mark.parametrize("reader", [R, GLOB], ids=["R", "glob"])
+@pytest.mark.parametrize(("source", "selected", "expected"), DOLLARS, ids=[d[1] for d in DOLLARS])
+def test_a_dollar_is_bare_when_the_view_reads_with_math_off(
+    source: str, selected: str, expected: str, reader: ReaderOptions
+) -> None:
+    assert _private(source, selected, reader, math=False) == expected
+
+
+@pytest.mark.parametrize(
+    ("reader", "expected"),
+    [(R, "costs &#36;5"), (GLOB, "costs \\$5")],
+    ids=["R", "glob"],
+)
+def test_a_dollar_is_protected_when_the_view_reads_with_math_on(
+    reader: ReaderOptions, expected: str
+) -> None:
+    assert _private("costs $5 now", "costs $5", reader, math=True) == expected
+
+
+@pytest.mark.parametrize(
+    ("reader", "expected"),
+    [(R, "costs &#36;5"), (GLOB, "costs \\$5"), (None, "costs \\$5")],
+    ids=["R", "glob", "none"],
+)
+def test_the_public_function_does_not_know_the_math_setting_and_protects_a_dollar(
+    reader: ReaderOptions | None, expected: str
+) -> None:
+    assert _copy("costs $5 now", "costs $5", reader) == expected
+
+
+BACKTICKS = [
+    # (source, selected, reader, math off copy): `&#96;` in a source is a literal backtick
+    ("a ` b", "a ` b", R, "a ` b"),
+    ("a ` b", "a ` b", GLOB, "a ` b"),
+    ("a `` b", "a `` b", R, "a `` b"),  # a run of two with nothing to pair with
+    ("a &#96;x&#96; b", "a `x` b", R, "a &#96;x&#96; b"),  # two of one length: a code span
+    ("a &#96;x&#96; b", "a `x` b", GLOB, "a \\`x\\` b"),
+    ("a &#96;&#96;&#96; b", "a ``` b", R, "a &#96;&#96;&#96; b"),  # three: a fence at a line start
+    ("a &#96;&#96;&#96; b", "a ``` b", GLOB, "a \\`\\`\\` b"),
+    # a lone backtick beside a code span in the selection: it could pair with the span's
+    ("a `x` b and ` c", "a x b and ` c", R, "a `x` b and &#96; c"),
+    ("a `x` b and ` c", "a x b and ` c", GLOB, "a `x` b and \\` c"),
+]
+
+
+@pytest.mark.parametrize(
+    ("source", "selected", "reader", "expected"),
+    BACKTICKS,
+    ids=[f"{case[1]!r}-{_name(case[2])}" for case in BACKTICKS],
+)
+def test_a_backtick_is_bare_only_where_nothing_can_pair_with_it(
+    source: str, selected: str, reader: ReaderOptions, expected: str
+) -> None:
+    assert _private(source, selected, reader, math=False) == expected
+
+
+def test_three_backticks_at_a_line_start_are_protected() -> None:
+    for reader in (R, GLOB):
+        copy = _private("&#96;&#96;&#96;py b", "```py b", reader, math=False)
+        assert not copy.startswith("```")
+        again = parse_markdown(copy, THEME, reader=reader).blocks
+        assert len(again) == 1 and isinstance(again[0], MarkdownText)
+        assert again[0].text == "```py b"
+
+
+SAMPLES_5 = [
+    ("costs $5 now", "costs $5"),
+    ("$x$ y $z", "$x$ y $z"),
+    ("a ` b", "a ` b"),
+    ("a &#96; b &#96; c", "a ` b ` c"),
+    ("a &#96;x&#96; b $5", "a `x` b $5"),
+    ("use ` and $ and `` here", "use ` and $ and `` here"),
+    ("a `x` b and ` c $d", "x b and ` c $d"),
+]
+
+
+@pytest.mark.parametrize("reader", [R, GLOB], ids=["R", "glob"])
+@pytest.mark.parametrize(("source", "selected"), SAMPLES_5, ids=[s[1] for s in SAMPLES_5])
+def test_a_copy_with_dollars_and_backticks_reads_back_as_the_selection(
+    source: str, selected: str, reader: ReaderOptions
+) -> None:
+    copy = _private(source, selected, reader, math=False)
+    again = parse_markdown(copy, THEME, reader=reader).blocks
+    assert len(again) == 1 and isinstance(again[0], MarkdownText)
+    assert again[0].text == selected
+
+
+# The default reader is 0.5.1's writing, in `_selection_markdown` too: a
+# non-default reader only opens the two things above.
+
+DEFAULT_5 = [
+    ("costs $5 now", "costs $5", "costs \\$5"),
+    ("$x$ y", "$x$", "\\$x\\$"),
+    ("a ` b", "a ` b", "a \\` b"),
+    ("a &#96;x&#96; b", "a `x` b", "a \\`x\\` b"),
+    ("a `` b", "a `` b", "a \\`\\` b"),
+]
+
+
+@pytest.mark.parametrize("reader", [None, ReaderOptions()], ids=["none", "ReaderOptions()"])
+@pytest.mark.parametrize(
+    ("source", "selected", "expected"), DEFAULT_5, ids=[case[1] for case in DEFAULT_5]
+)
+def test_the_default_reader_keeps_a_dollar_and_a_backtick_protected(
+    source: str, selected: str, expected: str, reader: ReaderOptions | None
+) -> None:
+    assert _copy(source, selected, reader) == expected
+    assert _private(source, selected, reader, math=False) == expected
+    assert _private(source, selected, reader, math=True) == expected
+
+
+# --- 6. the view passes its own setting ----
+
+
+@pytest.mark.skipif(
+    not os.environ.get(typesetter.LIBRARY_VARIABLE),
+    reason="IMTYPESET_LIBRARY is not set: see `make test TYPESET=1`",
+)
+def test_a_view_that_reads_with_math_off_copies_a_dollar_bare(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(TypesetView, "selected_text", lambda self: "plain")
+    source = "Some text: costs $5 now, ok.\n"
+    document = parse_markdown(source, THEME, reader=R)  # math at its default: off
+    view = TypesetView(theme=THEME, reader=R)  # and no `math`
+    view.set_document(document.blocks, copy_source=CopySource(source, document.sources))
+    start = view.texts[0].index("costs $5")
+    view.select(((0, start), (0, start + len("costs $5"))))
+    assert view.selected_markdown() == "costs $5"
