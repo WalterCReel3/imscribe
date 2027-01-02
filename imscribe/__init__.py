@@ -62,8 +62,10 @@ In three groups, which `_HOMES` keeps apart:
   - markdown: `parse_markdown` answering a `MarkdownDocument`, `MarkdownStream`
     for a source still arriving, `MarkdownConverter` and the `Description` of
     `BlockDescription`s it answers, `BlockSource` / `SourceSpan` for where a
-    block came from; `ReaderOptions` for a host that wants more shown than
-    CommonMark's reading shows, the same object for a parse and a stream;
+    block came from, `CopySource` for the Markdown a host's own blocks are
+    copied from (`TypesetView.set_document(..., copy_source=)`); `ReaderOptions`
+    for a host that wants more shown than CommonMark's reading shows, the same
+    object for a parse and a stream;
   - blocks a host makes itself and hands a view in place of markdown:
     `MarkdownText`, `MarkdownCode`, `MarkdownRule`, and `MarkdownTable` with
     the `MarkdownCell` and `ColumnAlign` it cannot be built without. A
@@ -188,6 +190,7 @@ if TYPE_CHECKING:  # pragma: no cover - for type checkers; see the module docstr
     from imscribe.theme import Align, BlockKind, Emphasis, Faces, Spacing, Theme
     from imscribe.typeset_find import Finder, FindIndex, Match
     from imscribe.typeset_markdown import (
+        CopySource,
         MarkdownCell,
         MarkdownCode,
         MarkdownConverter,
@@ -243,7 +246,7 @@ if TYPE_CHECKING:  # pragma: no cover - for type checkers; see the module docstr
     from imscribe.ui.typeset_stream_view import TypesetStreamView
     from imscribe.ui.typeset_view import Hosted, HostFor, SetLine, TypesetUnavailable, TypesetView
 
-__version__ = "0.4.0"
+__version__ = "0.5.0"
 """
 This imscribe's version, as a host reads it at run time.
 
@@ -280,6 +283,13 @@ What the number says (an agent's decision, 2026-10-12; `docs/decisions.md`):
 - `0.4.0` (2026-12-13) adds public API (`TypesetView.handle_keys`,
   `TypesetView.selected_markdown`, `copy_format`). The lead's choice of the
   number, reversible until a tag is pushed; `CHANGELOG.md` has the list.
+- `0.5.0` (made 2026-12-30) adds public API (`CopySource`,
+  `TypesetView.set_document(copy_source=)`, a `reader` argument of
+  `selection_markdown`, and `copy_whole` / `copy_lead` read from a stream) and
+  fixes three faults of 0.4.0's Markdown copy. By the rule above that is
+  `0.4.1`; it is `0.5.0` on the precedent of `0.3.0` and `0.4.0` (added API
+  took the middle number, the lead's choice) and because the pptmstr pin plan
+  names it. Reversible until a tag is pushed; `CHANGELOG.md` has the list.
 
 Not in `__all__`: it is not one of the names of the surface, and
 `from imscribe import *` does not need it.
@@ -310,6 +320,8 @@ _HOMES: dict[str, str] = {
     "MarkdownRule": "imscribe.typeset_markdown",
     "MarkdownTable": "imscribe.typeset_markdown",
     "MarkdownCell": "imscribe.typeset_markdown",
+    # The Markdown such blocks are copied from, for a Markdown copy of them.
+    "CopySource": "imscribe.typeset_markdown",
     # Where a block came from in the source; and a table column's alignment.
     "BlockSource": "imscribe.markdown_rules",
     "SourceSpan": "imscribe.markdown_rules",
@@ -458,6 +470,7 @@ __all__ = [
     "ColumnLimits",
     "ComposeParams",
     "ContextUnavailable",
+    "CopySource",
     "Description",
     "Diff",
     "DiffApplyError",

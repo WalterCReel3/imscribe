@@ -191,6 +191,9 @@ from imscribe.markdown_rules import ColumnAlign as ColumnAlign
 from imscribe.markdown_rules import SourceSpan as SourceSpan
 from imscribe.markdown_rules import _asterisk_only_emphasis as _asterisk_only_emphasis
 from imscribe.markdown_rules import _build_parser as _build_parser
+from imscribe.markdown_rules import (
+    _fence_keeping_no_unended_blank_line as _fence_keeping_no_unended_blank_line,
+)
 from imscribe.markdown_rules import _inline_knowing_the_end as _inline_knowing_the_end
 from imscribe.markdown_rules import _line_starts as _line_starts
 from imscribe.markdown_rules import _math_block as _math_block
@@ -198,6 +201,7 @@ from imscribe.markdown_rules import _math_inline as _math_inline
 from imscribe.markdown_rules import _parse as _parse
 from imscribe.markdown_rules import _parser as _parser
 from imscribe.markdown_rules import _span as _span
+from imscribe.markdown_rules import _trim_inline_ends as _trim_inline_ends
 from imscribe.nodes import (
     EJECT_PENALTY,
     INF_PENALTY,
@@ -1437,9 +1441,11 @@ def _leading_fence(
     is not indented far enough is not in the fence or the container at all.
     So there the parser is asked about the text exactly as it stands.
 
-    For `imscribe.stream`, which asks two things `build_document` cannot answer
-    because a `CodeBlock` does not record them: whether the fence has met its
-    closing line, and how many lines it has *including* blank ones at its end
+    It is there for a reader that asks two things `build_document` cannot answer
+    because a `CodeBlock` does not record them (no code in `imscribe` calls it
+    now; `MarkdownStream._fence_at` is its top-level twin, and the tests hold
+    it): whether the fence has met its closing line, and how many lines it
+    has *including* blank ones at its end
     (a block drops those, and a fence still being written may yet put text
     after them). `None` when the first top-level block is anything else.
 

@@ -820,9 +820,10 @@ class DiffPage:
         """
         `copy_as` of a view: what Ctrl+C is about to write, kept for the readout.
         """
-        self.copied = view.selected_text()
+        text: str = view.selected_text()
+        self.copied = text
         self.copies += 1
-        return self.copied
+        return text
 
     @property
     def renderer(self) -> str:

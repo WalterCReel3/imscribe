@@ -7,6 +7,121 @@ the first change after 0.2.0; earlier history is in `docs/status.md`,
 
 ## [Unreleased]
 
+## [0.5.0] - unreleased
+
+The version is the lead's choice, because the release adds public API
+(`CopySource`, `copy_source=`, a `selection_markdown` argument, two stream
+attributes); it stays reversible until the tag `v0.5.0` is pushed, and **the
+tag is the owner's to push**. Nothing here is on PyPI. `requires_dist` is as
+in 0.4.0 (the imgui-bundle and imtypeset pins do not move: nothing here
+touches drawing).
+
+### Added
+
+- `imscribe.typeset_markdown.CopySource` (also `imscribe.CopySource`): the
+  Markdown a view of blocks a host made is copied from. `text` is the
+  Markdown, `sources[i]` is block `i`'s `BlockSource` in it or `None`, `whole`
+  names blocks a copy always takes as their span's text, and `lead[i]` is how
+  many characters at the start of block `i`'s text the host added (a caption
+  before a code block's lines). A frozen value; its sequences are copied.
+- `TypesetView.set_document(blocks, copy_source=CopySource(...))`. The map is
+  for copying only: `selected_markdown()` and `selected_source()` read it and
+  nothing else does (`source`, `source_of`, `block_source`, `host_for` and
+  `TypesetDiffFences`, and a theme change are as they were). **Every
+  `set_document` replaces it**, with the one given or with none, even for
+  blocks that are the ones on show; `set_theme(theme, document)` drops it. A
+  wrong one (`TypeError`: not a `CopySource`, or given with a string or a
+  `Description`; `ValueError`: `sources` not as long as the blocks, a `whole`
+  or `lead` number that is no block's, a negative `lead`) is refused with the
+  view as it was. **Give the view the `reader=` its blocks were parsed
+  with** (`TypesetView(..., reader=R)` or `set_document(reader=R)`): the
+  reader-aware copy reads the view's reader, and a view without it escapes as
+  for CommonMark. A block that stands for a source another block has (a
+  caption block before the fence's code) takes the same span **and** goes in
+  `whole`.
+- `selection_markdown(..., reader=None)`: the `ReaderOptions` the block was
+  read with. `TypesetView` passes its `reader` and `TypesetStreamView` its
+  stream's.
+- `TypesetStreamView` reads `copy_whole` and `copy_lead` from its stream,
+  where the stream has them (the same meanings as `CopySource.whole` and
+  `.lead`), at each copy.
+- The same per-block rules for every view, with or without a map: a hosted
+  block, a block that is not exactly one of the four block types (a host's
+  subclass), and a block in `whole` are copied as their span's text, whole or
+  not; a block with no span is its selected text, a blank line from its
+  neighbours, and no longer sends the whole copy to `selected_text()` (a copy
+  in which no chosen block has a span still does).
+
+### Fixed
+
+- A partial selection of a hosted block copied a slice of the block hidden
+  behind its widget (`"```mermaid\nph TD\n```"` for a widget whose text was
+  the whole fence); it now copies the block's span verbatim.
+- `selected_markdown()` ignored the view's reader options. With
+  `backslashes_as_written` a backslash the reader had set was written twice
+  more (`C:\_work` came out as `C:\\\_work`), and with
+  `show_link_destinations` a link's destination was written twice (`[site
+  (http://a.b/c)](http://a.b/c)`); a link's title, shown in that
+  destination, was lost. Both are written as the reader showed them now. That
+  holds for a link whose text has a parenthesis (`[f(x) docs](http://a.b)`),
+  for a second link to a target with its own title, and for a backslash that
+  ends a line (one backslash and the break, not two backslashes).
+- Blocks handed again with other source spans kept the old spans, because
+  `set_document` puts back what it knew of the source when the blocks are
+  equal. Fixed for the copy map only: it is replaced at every call. What
+  `source_of` answers for blocks handed with `sources` is unchanged, since
+  changing it would move `source_of`, which hosts read.
+- Two failures under markdown-it-py 4.4.0 (what a fresh install takes) are
+  fixed in the parser; both predate 0.5.0 (they failed on main too), and no
+  dependency gained a cap. A paragraph, heading or cell that begins or ends
+  in white space is read as 4.2.0 read it (`_trim_inline_ends`, every
+  character `str.isspace` is true of, as `imtypeset` sets it). 4.4.0 keeps a
+  no-break space and the rest there (#469), so a paragraph ending in one was
+  described with a trailing space. 4.3.0's own `mdTrim` kept U+0085 and
+  U+001C to U+001F at a block's edge, which 4.2.0 did not and the screen
+  does not, and 0.5.0 drops them, as 4.2.0 did. And an unclosed fence in a
+  quote no longer takes the source's unended blank last line into its range
+  and its content (#516, 4.4.0): the fence's `BlockSource.span` and its
+  code lines are the same under 4.2, 4.3 and 4.4 (`_leading_fence` reads it
+  from the parser again, and needs no correction of its own). It is not yet
+  the same for every source: a backslash, spaces and a newline (#482: a
+  hard break under 4.4.0) and an HTML comment holding `--` (#478: inline
+  HTML under 4.4.0) still read as 4.4.0 reads them, and a table row that
+  ends in U+0085 or U+001C to U+001F is not a table under 4.3.0 and 4.4.0
+  (`docs/decisions.md` has the counts and what is pending).
+
+### Changed (development)
+
+- The `dev` extra caps mypy: `"mypy>=1.11,<2.5"`. CI's fresh install took
+  mypy 2.5.0, which reports `no-any-return` at `_record_copy` in
+  `imscribe/ui/pages/diff.py` (CI run 52759952227, 2026-12-30), while the local
+  gate had run 2.4.x. The cap is raised by running a new mypy locally first.
+  Nothing a user installs changes: `requires_dist` is as before.
+- `_record_copy` in the diff demo page holds `selected_text()` in a local
+  `text: str` before returning it. Same value, no behaviour change; the line
+  predates 0.5.0.
+
+### Unchanged
+
+- A view given a Markdown string: `selected_markdown()` writes what it wrote
+  (750 random selections of three sources, compared with 0.4.0 byte for byte
+  by a throwaway script when this was made; it is not kept in the tree),
+  except where a reader option or a hosted block is involved (above).
+- A view given blocks and no map, a `Description` view, the default
+  `copy_format="text"` and a host's `copy_as` winning over both formats.
+- `copy_format="markdown"` writes Markdown that reads back as the same text,
+  so a character that marks something is still escaped (`1\.`, `a\_b`);
+  `"text"` is for a plain-text target.
+
+### Documented
+
+- `imscribe.typeset_markdown.selection_markdown` has been public since 0.4.0
+  (it is in that module's `__all__`, and 0.4.0's notes name it).
+  `source_prefix`, which it and `selected_markdown()` use to read a source
+  line's quote marks and list marker, is a public name of that module too but
+  is not in its `__all__`; 0.4.0's notes left it out. Neither is in
+  `imscribe.__all__`: a host reaches them by the module's path.
+
 ## [0.4.0] - 2026-12-13
 
 The version is the lead's choice, because the release adds public API

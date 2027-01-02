@@ -72,6 +72,7 @@ from imscribe.style import (
     parse_font_key,
     space_factor_after,
 )
+from imscribe.typeset_markdown import MarkdownStream, describe_markdown, parse_markdown
 
 # Chosen so every expected number below can be done in the head: a glyph is 10
 # wide, a space is 8, and the only kerned pair is "To".
@@ -1678,6 +1679,13 @@ _ITEM_SHAPE = (("bullet_list_open", "-"), ("list_item_open", "-"), ("hr", "***")
         ("> ***\n> ~~~\n> \n>", _QUOTE_SHAPE, [""], 3, 4, True),
         # ... and with its newline it is both's.
         ("> ***\n> ~~~\n> \n>\n", _QUOTE_SHAPE, ["", ""], 4, 4, True),
+        # Blank after the quote's mark and unended: the quote's, not the fence's, whatever the
+        # blank is made of (markdown-it-py 4.4.0 puts it in the fence; 4.2 and 4.3 did not).
+        ("> ***\n> ~~~\n> a\n>  ", _QUOTE_SHAPE, ["a"], 3, 4, True),
+        ("> ***\n> ~~~\n>\t", _QUOTE_SHAPE, [], 2, 3, True),
+        # ... and an unended line that closes the fence, or has something on it, is the fence's.
+        ("> ***\n> ~~~\n> a\n> ~~~", _QUOTE_SHAPE, ["a"], 4, 4, True),
+        ("> ***\n> ~~~\n> a\n> b", _QUOTE_SHAPE, ["a", "b"], 4, 4, True),
         ("- ***\n  ```\n  a\n  b", _ITEM_SHAPE, ["a", "b"], 4, 4, True),
         # Not indented far enough: out of the item, and a block of its own.
         ("- ***\n  ```\n  a\n2", _ITEM_SHAPE, ["a"], 3, 3, False),
@@ -1706,6 +1714,97 @@ def test_a_fence_under_an_opener_is_read_exactly_as_the_text_stands(
     assert found is not None
     assert [text_of(line) for line in found.lines] == lines
     assert (found.end, found.outer_end, found.last) == (end, outer_end, last)
+
+
+@pytest.mark.parametrize(
+    ("source", "texts"),
+    [
+        ("a\xa0", ["a"]),
+        ("\xa0a\xa0", ["a"]),
+        ("a \u3000\xa0", ["a"]),
+        ("# h\u2003", ["h"]),
+        ("- a\xa0\n- \xa0b", ["a", "b"]),
+        ("> a\xa0", ["a"]),
+        ("**a**\xa0", ["a"]),
+        ("a\\\n\xa0", ["a\\"]),
+        # U+0085 and U+001C to U+001F: what 4.3.0 kept at a block's edge (its `mdTrim`)
+        # and 4.2.0 and 4.4.0 did not, the latter only in a table's cells.
+        ("a\x85", ["a"]),
+        ("\x1fa", ["a"]),
+        ("# a\x85", ["a"]),
+        ("# \x1fa", ["a"]),
+        ("a\x1c\n===", ["a"]),
+        # In a cell the trim is what removes them on 4.3.0 and 4.4.0 (`mdTrim` keeps them
+        # there), and the no-break space and the ideographic space on none of the three.
+        ("| a\xa0 | \u3000b |\n|-|-|\n| c\x85 | \x1fd |\n", ["a\tb\nc\td"]),
+    ],
+)
+def test_white_space_at_the_ends_of_a_block_is_nothing_whatever_it_is(
+    source: str, texts: list[str], theme: Theme
+) -> None:
+    """
+    White space at either end of a block is nothing, all of what `str.isspace` is true of.
+
+    That is 4.2.0's reading, `imtypeset`'s and `text_as_set`'s, and what a
+    user has seen. 4.3.0 kept U+0085 and U+001C to U+001F at the edge of a
+    paragraph, a heading and a cell, and 4.4.0 keeps every non-ASCII white
+    space there but a cell's (#469). `_trim_inline_ends` says 4.2.0's reading
+    again whichever is installed: these rows pass unchanged under all three.
+    """
+    inlines = [t for t in _tokens(source) if t.type == "inline"]
+    assert inlines and all(t.content == t.content.strip() for t in inlines)
+    assert describe_markdown(source, theme).texts == texts
+
+
+@pytest.mark.parametrize(
+    ("source", "content", "end", "lines"),
+    [
+        # The last line is blank after the quote's mark and has no newline: the quote's line,
+        # not the fence's (markdown-it-py 4.4.0 put it in the fence, #516; 4.2 and 4.3 did not).
+        ("> ~~~\n> a\n>", "a\n", 2, ["a"]),
+        ("> ~~~\n> a\n>  ", "a\n", 2, ["a"]),
+        ("> ~~~\n> a\n>\t", "a\n", 2, ["a"]),
+        ("> ~~~\n>", "", 1, []),
+        ("> > ~~~\n> > a\n> > ", "a\n", 2, ["a"]),
+        ("- > ~~~\n  > a\n  > ", "a\n", 2, ["a"]),
+        ("> - ~~~\n>   a\n>   ", "a\n", 2, ["a"]),
+        ("> ***\n> ~~~\n> \n>", "\n", 3, []),
+        # Not that, and the fence's: a line with something on it, whatever it is; the line
+        # that closes it; a line of `>` in an item, which is its content and not a mark.
+        ("> ~~~\n> a\n> b", "a\nb", 3, ["a", "b"]),
+        ("> ~~~\n> a\n> ~~~", "a\n", 3, ["a"]),
+        ("> ~~~\n> a\n>\xa0", "a\n\xa0", 3, ["a", "\xa0"]),
+        ("- ~~~\n  a\n  >", "a\n>", 3, ["a", ">"]),
+        # With its newline it is the fence's, as it always was.
+        ("> ~~~\n> a\n>\n", "a\n\n", 3, ["a"]),
+    ],
+)
+def test_an_unended_blank_line_under_a_fence_is_the_containers_under_every_markdown_it(
+    source: str, content: str, end: int, lines: list[str], theme: Theme
+) -> None:
+    """
+    An unclosed fence stops before the source's last line when that line is blank after its marks.
+
+    The answers are 4.2.0's and 4.3.0's, and the same under 4.4.0 because
+    `_fence_keeping_no_unended_blank_line` puts the line back out of the fence:
+    its range, its content, the code block's lines and the block's own
+    `BlockSource.span` (a whole-block copy of the fence ends at `end`, not a
+    line later with the bare `>` on it). Read three ways, which must agree:
+    the token, `build_document`, and the stream, live and closed.
+    """
+    (fence,) = [t for t in _tokens(source) if t.type == "fence"]
+    assert (fence.map[1], fence.content) == (end, content)
+    document = convert(source, theme)
+    block = document.blocks[-1]
+    assert isinstance(block, CodeBlock)
+    assert [text_of(line) for line in block.lines] == lines
+    assert document.sources[-1].span.line_end == end
+    stream = MarkdownStream(theme)
+    stream.append(source)
+    assert stream.sources[-1].span.line_end == end
+    stream.close()
+    assert stream.sources == parse_markdown(source, theme, references=False).sources
+    assert stream.sources[-1].span.line_end == end
 
 
 def test_a_fence_in_another_top_level_block_is_not_the_opener_s_fence(theme: Theme) -> None:

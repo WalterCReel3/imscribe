@@ -1766,3 +1766,288 @@ diagnostics in `vpack` only (§674, §677, §678).
 
 Both corrections are noted because a wrong premise stated confidently is the
 expensive kind, and the brief was mine.
+
+---
+
+## Markdown copy for blocks a host built (2026-12-30)
+
+0.4.0's `selected_markdown()` (and Ctrl+C with `copy_format="markdown"`) reads
+Markdown from `TypesetView.source`, the string a view was given, and from
+`source_of(block)`, where each block came from in it. A host that builds its
+blocks itself hands the view no string: pptmstr reads each message part with
+`parse_markdown`, rewrites some blocks (a caption set before a fence's lines, a
+formula swapped for the host's own block, a diff or a figure hosted in a
+widget), joins the blocks of several parts into one view, and sets
+`copy_as`; imfeel hands a view blocks as well. So for them `source` is `None`
+and the copy fell back to `selected_text()`, which is plain text, and one block
+without a span did the same for a view that had the others. Written by the
+`impl` and `docs-release` builders of branch `feat/host-markdown-copy`, to the
+lead's rulings and the pptmstr session's written ask; the operator may reverse
+any row, and all of it is reversible until the tag `v0.5.0` is pushed.
+
+**Decided** (`dq-eb64573e2325`): the Markdown copy is built in imscribe, for
+any host, rather than pptmstr copying the algorithm itself or copying whole
+blocks only. Copying any selection, including part of a paragraph, gives
+Markdown that keeps bold, code, links, lists and formulas.
+
+### What was built
+
+| decision | reason |
+|---|---|
+| **A host hands the Markdown beside the blocks: `set_document(blocks, copy_source=CopySource(text, sources, whole, lead))`.** `text` is one string of Markdown; `sources[i]` is block `i`'s `BlockSource` in it, or `None`; `whole` names blocks a copy always takes as their span's text; `lead[i]` is how many characters at the start of block `i`'s text the host added. A frozen value that copies what it is given (a tuple, a frozenset, a read-only mapping). A host that read several parts joins their texts and moves each part's spans with `SourceSpan.shifted` | the shape is the pptmstr session's (`IMSCRIBE-ASK.md`, section 2.1), adopted by the lead. One text and spans into it is what `_in_source_order` already lays out (adjacent lines stay adjacent, a gap is one blank line), so the copy of two parts equals that of a string-fed view of the joined text, which is the property the tests hold |
+| **The map is for copying only.** `selected_markdown()` and `selected_source()` read it; `source` stays `None` for blocks, and `source_of`, `block_source`, `host_for` (`TypesetDiffFences`), `_kept`, `_asked_as` and `_redescribe` do not see it | a host-built document must never be read again from a source by a theme change (`_redescribe(read=True)` replaces the host's blocks with a parse of a held `_source`), and a hosted diff must keep reading its fence from the block (a source map would bring back the header rows pptmstr moved out). `tests/test_typeset_view.py` pins `source is None` for blocks handed with their `sources` |
+| **Every `set_document` replaces the map**, with the one given or with none, even when the blocks are the ones on show and the call answers `False` (nothing is described again for it); `set_theme(theme, document)` drops it and `set_theme(theme)` keeps it. A refused call leaves the view and its map as they were: `set_document` checks the map (`TypeError`: not a `CopySource`, or given with a string or a `Description`; `ValueError`: `sources` another length than the blocks, a `whole` or `lead` number that is no block's, a negative `lead`) before it touches anything, runs the unchanged body, then stores the map | a map that outlives the call it was given with is stale the moment the host sets other blocks, and the host cannot see it. `CopySource` itself refuses a value of the wrong type at construction. That a span lies inside `text` is not checked |
+| **Per block, for every view, with a map or not**: a hosted block (`at in _hosts`), a block that is not exactly one of the four block types (a host's subclass, such as pptmstr's `_Formula`), and a block in `whole` are copied as their span's text, whole or not. A block with a `lead` of *n* is written as the rest of it after its first *n* characters, which a selection does not count (a whole one is its fence verbatim, a caption alone copies nothing). A block with no span is its selected text, one blank line from its neighbours. If no chosen block has a span the copy is `selected_text()`, as before | this replaces "one block without a span sends the whole copy to plain text". An atomic block (a formula fence, a hosted diff) has no meaningful part; a caption the host set before a fence is not in the source; a note the host added has no Markdown and is no reason to lose the Markdown of the blocks around it |
+| **`selection_markdown(..., reader=None)`**; `TypesetView` passes its `reader`, `TypesetStreamView` its stream's `reader`. With `backslashes_as_written` a backslash the reader set, and the punctuation after it, are written as they are (paired left to right, as the reader pairs them); with `show_link_destinations` the ` (destination)` the reader set after a link's text is left out, and the title shown in it is written back as the link's own (`[t](http://u "ttl")`), which 0.4.0 lost. `None` is what it did | the text the reader shows is not the text the source had: `C:\_work\*.log` was written back as `C:\\\_work\\\*.log` and a link's destination twice. Copy for the reader's own reading, so that what is copied reads back as the same text under it. Other readings (CommonMark's) are untouched, byte for byte |
+| **`TypesetStreamView` reads optional `stream.copy_whole` and `stream.copy_lead`** (the same meanings), each time it copies, and its `reader` from `stream.reader`. No constructor argument | the stream view already reads `stream.source` and `stream.sources` at each call and has no `set_document`; a host's wrapper of a stream (pptmstr's `_Captioned`) is where its blocks are made, so it is where it says which are atomic and which carry a caption. A wrapper that says nothing is a stream as it was |
+| **`selected_source()` uses the map** when it has one and no explicit `source` was given; with `source` given it means that string and `source_of`, as it did | the lead's ruling on the ask's open point. It is the same "whole blocks, verbatim" with the map's text and spans |
+
+### The three defects of 0.4.0 that this fixes
+
+| defect | what it was and what changed |
+|---|---|
+| **A partial hosted block sliced the wrong text** | `_texts[at]` of a hosted block is the widget's text, but `selection_markdown` sliced `block.text`: a hosted mermaid block with the widget text `` ```mermaid\ngraph TD\n``` ``, selected in part, gave `` ```mermaid\nph TD\n``` ``. A hosted block is now its span's text however little is selected, in a string-fed view as well. The test is in `tests/test_copy_source.py` |
+| **The reader was ignored** | reproduced with `ReaderOptions(show_link_destinations=True, backslashes_as_written=True)` and `C:\_work\*.log and [site](http://a.b/c)`: backslashes doubled and the destination written twice. A whole block was unaffected (its source verbatim). Fixed as the table above says; a string-fed view with reader options is fixed too |
+| **A stale map on equal blocks** | `set_document` of blocks equal to those on show puts back (`held`) the `source`, `source_of` map and `given` it had, so new `sources` handed with them are lost (`para\n` then `\n\n\npara\n` returned `False` and kept the old span). **Fixed for the copy map only**, which is replaced at every call. The `.sources` held path is **unchanged on purpose**: changing it would move `source_of`, which hosts read (`_kept`, `_asked_as`, a hosted diff's fence), and a move re-asks them. The docstring of `set_document` says so |
+
+### Where this differs from pptmstr's written ask
+
+| the ask | what was built, and why |
+|---|---|
+| The names were proposals | `CopySource`, `copy_source=`, `whole` and `lead` are kept as proposed (the lead's ruling: keep the name) |
+| `selected_source()`: "if you judge it right" | it uses the map (the lead's ruling); pptmstr does not call it in product code, `tests/test_math_fence.py` does |
+| `lead`: "take the first *n* characters off the block's text and selection" | for a code block that is what happens; for a text block the **selection** is cut at *n* and the block is not rebuilt, because its runs and links index its text and would have to be shifted. The output is the same, and a selection wholly inside the lead copies nothing, not an empty fence |
+| Refusals: `len(sources)`, and `whole` and `lead` keys out of range, `ValueError` | the same, and a negative `lead` too, and a `TypeError` for a map of the wrong type or given with a string or a `Description` (the ask's `copy_source` with a string document has no meaning: the view reads the string itself) |
+| 2.3: "thread the reader through" | a `reader` keyword on `selection_markdown`, and a stream view reads it from `stream.reader`, which `MarkdownStream` already has. A wrapper that does not forward `reader` gets 0.4.0's escaping. A link's title is written back too, which the ask did not mention |
+| Stream attributes "refreshed at each `sync`" | read at each copy, as `source_of` reads `stream.sources`, bounded by the blocks of the last `sync` |
+| The acceptance tests extend `tests/test_selected_markdown.py` and the `CASES` of `tests/test_copy_format.py` | the bulk is a new `tests/test_copy_source.py`; `tests/test_selected_markdown.py` is untouched. Test 10 is a new parametrized test over the same `CASES` (those build string-fed views) |
+| Test 12: "pin" CRLF | pinned as it is: a whole piece keeps `\r\n`, a piece written anew has `\n`, and the blank line **between** pieces is an `\n` even after a `\r\n` (so two CRLF parts do not join byte for byte) |
+| 0.5.0, `requires_dist` as 0.4.0 | the same; nothing here touches drawing, and the imgui-bundle and imtypeset pins do not move |
+
+**Open, found while answering the ask's section 6 and not changed**: marks of a
+partial copy of a heading are told from the **view's** theme, not from the
+block's own style. With one theme for parse and view they are right (H1 is
+bold, so its bold has no mark; H6 is italic, so its italic has none); a view
+whose theme is not the one a part was parsed with (pptmstr's `demoted(n)`, a
+heading set as another level, with the kind kept) gets them from the wrong
+base (`# alpha **bold** *it*` selected in part gave `# pha *bold* it en`).
+`tests/test_copy_source.py` pins what it does. Telling the base face from
+`block.style` would fix it and would change `selection_markdown` for string-fed
+views too, so it is the lead's and the operator's to say.
+
+### What a host must do, and what is not covered
+
+**A block view needs `reader=`.** A host builds its blocks with
+`parse_markdown(..., reader=R)` and sets them on a view that did not read them,
+so the view's `reader` is not the one the blocks were read with. The
+reader-aware copy (`backslashes_as_written`, `show_link_destinations`) uses the
+**view's** `reader`: build the view with `TypesetView(..., reader=R)`, the same
+`ReaderOptions` its blocks were parsed with (a stream view takes it from its
+stream). Without it a partial copy is escaped as for CommonMark: `C:\_work`
+selected in part is written `C:\\\_work`, which is the defect this release
+fixes for a view that has the options. `CopySource`'s and `set_document`'s
+docstrings say so.
+
+Known limits, found by the review and not changed (each is a few lines of a
+different design, or an edge no host builds):
+
+- A captioned fence with no code (text `"python\n"`, `lead = size`) is never
+  copied, even when all of it is selected: a selection wholly inside the lead
+  copies nothing, and the empty fence has nothing else.
+- `lead[i]` counts characters of the text **as the view holds it**
+  (`view.texts[i]`, white space collapsed as `text_as_set` does), not of the
+  block's `text` when the two differ.
+- A host's `host_for` that raises inside `set_document` leaves the block list
+  changed and the copy map the one before; the map is stored only when the call
+  returns. Set the blocks again, with their map, after a raise.
+- A block with no span is copied as its text unescaped, so `a *note*` turns
+  italic when pasted; a `MarkdownRule` with no span copies as nothing, not `---`.
+- Parts of a cross-part copy are joined by what the spans give: a host that
+  joins part texts with one newline (not a blank line) gets one paragraph.
+- A backslash that ends a code span or a formula source is paired with the
+  escape after it when `backslashes_as_written` pairs backslashes over the
+  whole block text: an extra backslash on read-back, in a case that needs both.
+- A link with no text keeps its destination as text (`[](http://a.b)` is shown
+  as `(http://a.b)` and written `[(http://a.b)](http://a.b)`).
+
+### The lead's first design, and why it was dropped
+
+The first design (before the ask arrived) was a public `BlockMarkdown(text,
+where)` for each block, handed as `set_document(blocks, markdown=[...])`, with
+a `str` record for a block that is all of its text, `None` for a block with
+none and `""` for a block to leave out. It was written and tested and then
+dropped, nothing of it was committed or ships. pptmstr's shape won:
+
+- one text and spans into it give the join (`_in_source_order`: adjacency, one
+  blank line for a gap, a span not written twice) and the equivalence with a
+  string-fed view of the joined text for free; per-block texts needed a rule of
+  their own, "records with equal `text` and a `where` are one source", which
+  collapsed two messages that read alike (`yes`, `yes`) into one, and telling
+  them apart by the identity of the text did not hold either (equal string
+  literals are one object);
+- the first design also made `source_of` answer a record's `where`, and
+  `source_of` is what `TypesetDiffFences` and `_kept` read: it is the ask's
+  alternative (a), and every one of its objections applies. The map had to be
+  copy only;
+- `""` (omission) and per-block texts are not adopted: a host marks a duplicate
+  block with **the same span AND puts it in `whole`** (the ask's section 4: "the
+  fence span, marked whole"), or gives it `None`. The same span alone is not
+  enough: an already-written span is skipped, so a duplicate that comes first
+  and is cut by the selection writes a fragment of itself as the fence, and the
+  block with the real code is then the one skipped. `tests/test_copy_source.py`,
+  `test_a_fence_split_in_two_blocks_is_given_once_whole_when_both_are_in_whole`,
+  holds both halves.
+
+### Alternatives rejected
+
+- **pptmstr writes its own Markdown copy** (the operator's option 1): it
+  duplicates imscribe's young algorithm (container-prefix stripping, the join)
+  and the two would have to be kept in step.
+- **Copy whole blocks only** (option 3): selecting a word copies its paragraph.
+- **(a) `set_document` reads a `source` field of the document into `source` and
+  `source_of`**: the map is not copy-only in imscribe (the reasons in the
+  table above) and each use would need a "handed by the host" flag.
+- **(b) a separate `set_source(text, sources)` call**: a second piece of view
+  state that every `set_document` must invalidate; as a keyword of
+  `set_document` its lifetime is obvious.
+- **(c) per-block source text with no shared string**: needs a new join rule
+  and fits `BlockSource` and `SourceSpan` poorly; the largest change.
+- **`ReaderOptions(show_fence_info=True)` in place of `lead`**: imscribe already
+  copies that info-line block, but whether pptmstr's caption inking and
+  pointer lookup survive the switch is not known, so `lead` was asked for.
+  It stays.
+
+### imfeel's input (relayed through the coordinator)
+
+| decision | reason |
+|---|---|
+| **The escapes stay.** `copy_format="markdown"` writes Markdown that reads back as the same text (`1\.`, `a\_b`); a plain-text target uses `"text"`, the default. Said in `selected_markdown`'s docstring | one meaning for "markdown", which a person can paste into a Markdown consumer, and not a second, looser one |
+| **The fall back to text is documented, not warned.** A view with no map and no source, a `Description`, and a copy in which no chosen block has a span give `selected_text()` | a warning on every Ctrl+C would be noise; the docstring says when |
+| **`selected_markdown(source=)` is not adopted** | Ctrl+C cannot pass an argument, and the map lives on the view |
+| 0.4.0's notes named `selection_markdown` but not `source_prefix` | said in the changelog: both are public names of `imscribe.typeset_markdown` (`selection_markdown` in its `__all__`), and neither is in `imscribe.__all__` |
+
+### The version
+
+**0.5.0, not 0.4.1, on the precedent and the pin plan, not on the written
+rule.** `imscribe/__init__.py`'s version history says the reverse of what this
+section first claimed: from 0.2.0 until 1.0 the middle number changes when a
+name in `__all__` is removed or changes what it means, or when the imgui-bundle
+pin or the imtypeset line changes, and **the last number for anything else**.
+This release removes and renames nothing and moves no pin, so by that rule it
+is **0.4.1**. It is 0.5.0 because 0.3.0 and 0.4.0 each took the middle number
+for added API, as the lead's choice (their entries in `__init__.py` say so), and
+because the pptmstr ask and its follow-up pin plan name 0.5.0. That is the
+lead's call and a departure from the written rule, and it is reversible until
+the tag is pushed: if the operator wants the rule followed, the number is
+0.4.1 in `pyproject.toml`, `imscribe/__init__.py`, `CHANGELOG.md` and README,
+and the pptmstr pin follows. **The tag `v0.5.0` is the owner's to push**, and
+nothing here says 0.5.0 is released.
+
+**Not run** (said so that nobody reads the section as more): nothing was
+drawn in a window; the tests stub `selected_text` (which needs the fonts) and
+never reach the library; pptmstr was not run on this build; the suite was run
+in six groups of files, since one `pytest` process was killed in the build
+sandbox at a quarter of the suite.
+
+### mypy is capped below 2.5 (2026-12-30)
+
+CI installs the `dev` extra fresh, and `mypy>=1.11` resolved to 2.5.0, which
+reports `Returning Any from function declared to return "str"` for
+`_record_copy` in `imscribe/ui/pages/diff.py` (CI run 52759952227). The local
+gate had run mypy 2.4.x, so it was green. Two changes, neither touching the
+0.5.0 feature: the line is typed (`text: str = view.selected_text()`, no
+`str(...)`, so a `None` would still show), and the dev extra is
+`"mypy>=1.11,<2.5"` so CI resolves the version the local gate ran. This is a
+dev-tool policy change asked for by the coordinator. The cap is raised by
+running the new mypy on the tree first. **Not run:** mypy 2.5.x is not
+installed on the build machine (no network), so the typing fix is checked
+against 2.4.x only and has not been shown to silence 2.5's error.
+
+### Reads the same under markdown-it-py 4.4.0, except where recorded (2026-12-31, corrected 2027-01-01)
+
+A fresh install takes markdown-it-py 4.4.0 (released 2026-12-16); the build
+had run 4.2.0. Two tests failed under it, and failed the same at `d03a757`
+(0.4.0), so this predates 0.5.0. Both causes were confirmed against the
+parser under 4.2.0, 4.3.0 and 4.4.0. The first version of this section (and
+of its CHANGELOG entry) said the trim "changes nothing under 4.2 and 4.3"
+and that 4.3 stripped with `str.strip`; the review (`hmc-review-mdit44`)
+found that false and a differential run confirmed it, so both are corrected
+here.
+
+1. **White space at a block's ends.** What each version strips from a
+   paragraph's, a heading's and a table cell's content:
+
+   | markdown-it-py | paragraph, heading | table cell |
+   |---|---|---|
+   | 4.2.0 | `str.strip` | `str.strip` |
+   | 4.3.0 | `mdTrim`: `str.strip` minus U+0085 and U+001C to U+001F | `mdTrim` |
+   | 4.4.0 | `" \t\n\r"` only (#469) | `mdTrim` |
+
+   4.4.0's paragraph therefore ends in a no-break space where 4.2.0's does
+   not, which set a last space in the direct reader (`'...!&'` against
+   `'...!& '`), and 4.3.0's kept U+0085 and U+001C to U+001F.
+   Choice: **`str.strip`, the 4.2.0 reading**, because it is what
+   imtypeset's own rule and `text_as_set` say (white space at either end of
+   a block is nothing, whatever `str.isspace` is true of) and what the
+   screen does. `_trim_inline_ends`, a core rule before `inline` in
+   `markdown_rules._build_parser`, strips every inline token's content
+   again. Under 4.2.0 it changes nothing; under 4.3.0 it changes a block
+   that begins or ends with U+0085 or U+001C to U+001F (0.5.0 drops them,
+   as 4.2.0 did, and 4.3.0 did not); under 4.4.0 it changes a block that
+   begins or ends with any non-ASCII white space. It cannot reach a
+   table's rows, because it runs after the block rules (below).
+2. **A fence's last line (#516).** In 4.4.0 an unclosed fence takes an
+   unended blank last line of a container into its range and its content
+   (4.2.0 and 4.3.0 stopped the fence before it: `fence.py` there breaks
+   when a line begins at the end of the text, and 4.4.0 continues). Only a
+   quote can make that line a line (in an item a whitespace-only unended
+   line is not a line at all). It gave the fence's `BlockSource.span` one
+   line too many (`"> ~~~\n> a\n>"`) and the code block a last line of the
+   spaces on it (`"> ~~~\n> a\n>  "`), through `build_document`,
+   `parse_markdown` and the stream. The first version of this section
+   fixed only `_leading_fence(verbatim=True)`, which no code of the library
+   calls. The fix is now in the parser: `_fence_keeping_no_unended_blank_line`
+   wraps the fence rule and, when the fence's last line is one that begins at
+   the end of the source (blank after its containers' marks, so it cannot be
+   the closing line), takes it back out of the range and the content, as
+   4.2.0 and 4.3.0 gave. `_leading_fence`'s own correction (`_in_the_fence`,
+   a second parse of the source with its newline) is redundant and removed.
+
+**What was run** (throwaway scripts, not in the tree): 21,162 sources, from
+random atoms (containers, fences, unended last lines, table rows, `\\`
+and spaces before a newline, HTML comments, entities) and from products of
+container openers, fence markers, bodies and last lines, and of 19
+white-space characters at the edge of each of 15 block shapes, each read 14
+ways by `build_document` (references and `more_may_follow` on and off),
+`parse_markdown` (those with math on and off) and `MarkdownStream` (cut at
+random places, live and closed; blocks, texts, sources and how many blocks
+are committed at each step), and compared across the three versions.
+Before the parser fix, 801 sources (besides the ones below) read differently
+under 4.4.0 than under 4.2.0 and now do not: 154 of them in `build_document`
+and `parse_markdown` too, the other 647 only in a state of the stream between
+two pieces.
+
+**The differences that remain, not normalised**, pending the operator's
+choice (normalise to the 4.2.0 reading, accept 4.4.0's, or a follow-up):
+
+- **#482**: a backslash, spaces and a newline (`"a\\  \nb"`) is a hard break
+  under 4.4.0 and a literal backslash and a soft break under 4.2.0 and
+  4.3.0. 427 of the 457 sources that differ contain it (25 of 7,692 in the
+  first, smaller run).
+- **#478**: an HTML comment that holds `--` is inline HTML under 4.4.0 and
+  text under 4.2.0 and 4.3.0. 52 of the 457 (2 of 7,692).
+- **A table row that ends in U+0085 or U+001C to U+001F** (`"| a | b |\x85"`
+  over a delimiter row): a table under 4.2.0, a paragraph under 4.3.0 and
+  4.4.0, whose row and cell rules use `mdTrim`. The trim runs after the block
+  rule and cannot restore it. 30 sources, and the only ones 4.2.0 and 4.3.0
+  read differently.
+
+Those are the only differences: every one of the 457 sources that read
+differently under 4.4.0 than under 4.2.0 (and the 30 under 4.3.0) reads
+identically under all three once those three triggers are rewritten away.
+That makes "read the same under 4.4.0" true of everything but these three.
+For the counts per pair: 4.2.0 against 4.3.0, 30 sources (all the table
+rows); 4.2.0 against 4.4.0, 457; 4.3.0 against 4.4.0, 427. No runtime cap:
+`markdown-it-py>=4.1` is as it was. The rest of 4.4.0's changelog (#504,
+#514, #491, #480) was looked for in the fuzz atoms and nothing differed; it
+was not read as a list, and the suite does not pin it.
