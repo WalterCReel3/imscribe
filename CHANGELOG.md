@@ -62,7 +62,7 @@ existing `ReaderOptions` are honoured by a partial copy.
   every reader, so under `backslashes_as_written` it is `&#38;`; `$` and the
   backtick stay protected wherever the rules above do not leave them bare (under
   `backslashes_as_written`, `&#36;` and `&#96;`).
-- **Limits:** the round trip does not hold in three cases, and none is fixed
+- **Limits:** the round trip does not hold in five cases, and none is fixed
   here.
   - Under `show_link_destinations` a link always writes its whole
     `](destination)`, so a selection that cuts a link does not read back as the
@@ -76,6 +76,12 @@ existing `ReaderOptions` are honoured by a partial copy.
   - Backtick runs are judged over the whole selected text, so a pair of single
     backticks split across a bold or link boundary could still pair up in the copy
     and read back as code. That is implausible in real text and is left unguarded.
+  - Where the selected text holds a run of two or more spaces, or a space at a
+    line start (as left by a dropped image or raw HTML), it reads back as one
+    space; as in 0.5.1, and `selection_markdown`'s docstring already lists
+    white-space runs as lost.
+  - Under `backslashes_as_written`, a shown backslash just before a closing
+    emphasis mark is paired with the mark by the reader; as in 0.5.1.
 
 ## [0.5.1] - unreleased
 

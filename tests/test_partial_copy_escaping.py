@@ -502,3 +502,70 @@ def test_a_view_that_reads_with_math_off_copies_a_dollar_bare(
     start = view.texts[0].index("costs $5")
     view.select(((0, start), (0, start + len("costs $5"))))
     assert view.selected_markdown() == "costs $5"
+
+
+# --- 7. a protected mark beside another mark (C1, C2) ----
+#
+# The copy may choose its own protected form, so these assert the round trip:
+# the copy, read by the same reader, is one block with the selected text.
+
+
+def _round_trip(source: str, selected: str, reader: ReaderOptions, *, math: bool = False) -> str:
+    """Copy `selected` out of `source` under `reader`; assert it reads back as `selected`."""
+    (block,) = parse_markdown(source, THEME, reader=reader, math=math).blocks
+    assert isinstance(block, MarkdownText)
+    start = block.text.index(selected)
+    copy = markdown._selection_markdown(
+        block, start, start + len(selected), THEME, "", reader, math
+    )
+    again = parse_markdown(copy, THEME, reader=reader, math=math).blocks
+    assert len(again) == 1 and isinstance(again[0], MarkdownText), copy
+    assert again[0].text == selected, copy
+    return copy
+
+
+C1_CASES = [
+    # `&#96;` in a source is a literal backtick: a lone one beside protected ones
+    ("x ` &#96;&#96;&#96; z", "` ```"),
+    ("a ` b &#96;&#96; c &#96;&#96;", "` b `` c ``"),
+]
+
+
+@pytest.mark.parametrize("reader", [HTML, GLOB], ids=["html", "glob"])
+@pytest.mark.parametrize(("source", "selected"), C1_CASES, ids=[case[1] for case in C1_CASES])
+def test_a_lone_backtick_is_not_closed_by_a_protected_backtick(
+    source: str, selected: str, reader: ReaderOptions
+) -> None:
+    _round_trip(source, selected, reader)
+
+
+@pytest.mark.parametrize("reader", [HTML, GLOB], ids=["html", "glob"])
+def test_a_backtick_with_no_other_backtick_in_the_selection_still_copies_bare(
+    reader: ReaderOptions,
+) -> None:
+    assert _private("a ` b", "a ` b", reader, math=False) == "a ` b"
+    assert _round_trip("a ` b", "a ` b", reader) == "a ` b"
+
+
+C2_READERS = [R, HTML, GLOB, BACKSLASH]
+C2_IDS = ["R", "html", "glob", "backslash"]
+
+
+@pytest.mark.parametrize("reader", C2_READERS, ids=C2_IDS)
+def test_a_star_beside_a_code_span_is_protected(reader: ReaderOptions) -> None:
+    _round_trip("a &#42;`x`&#42; b", "a *x*", reader)
+
+
+@pytest.mark.parametrize("reader", [HTML, GLOB, BACKSLASH], ids=["html", "glob", "backslash"])
+def test_a_star_beside_a_link_is_protected(reader: ReaderOptions) -> None:
+    # not R: its `show_link_destinations` adds " (u)" to the link's text
+    _round_trip("a &#42;[x](u)&#42; b", "a *x*", reader)
+
+
+@pytest.mark.parametrize("reader", C2_READERS, ids=C2_IDS)
+def test_a_star_beside_a_formula_is_protected(reader: ReaderOptions) -> None:
+    _round_trip("a &#42;$x$&#42; b", "a *x*", reader, math=True)
+
+
+def test_a_glob_star_beside_a_code_span_still_copies_bare() -> None:
+    assert _private("src/&#42;`x` ", "src/*x", GLOB, math=False) == "src/*`x`"

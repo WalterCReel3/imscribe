@@ -1683,6 +1683,11 @@ def _inline(
             if len(tick[0]) < 3 and sizes[len(tick[0])] == 1
             for at in range(*tick.span())
         )
+        if paired is None:  # a protected backtick is `\``, and closes a span a bare one opened
+            loud = max(
+                (start + m.start() for m in lots if start + m.start() not in ticks), default=-1
+            )
+            ticks = frozenset(at for at in ticks if at > loud)
 
     def seen(at: int) -> tuple[int, LinkRange | None]:  # the face and the link at a character
         face = next((run.face for run in block.runs if run.start <= at < run.end), 0)
@@ -1726,6 +1731,7 @@ def _inline(
                 not at,
                 math,
                 ticks,
+                (first > start, last < end),
             )
             if custom
             else None
@@ -1814,6 +1820,7 @@ class _Reading(NamedTuple):
     line: bool  # the part begins a line
     math: bool  # the reading has formulas: `$` is a mark
     ticks: frozenset[int]  # the backticks (character numbers in the block) that are text
+    inside: tuple[bool, bool]  # the part's start, its end, lies inside the selection
 
 
 def _protect(char: str, paired: frozenset[int] | None) -> str:
@@ -1843,7 +1850,9 @@ def _is_text(hit: re.Match[str], reading: _Reading) -> bool:
     lead, tail = raw[:first].strip(" ") == "", raw[last:].strip(" ") == ""
     if lead and reading.marked[0] or tail and reading.marked[1]:
         return False  # written against an emphasis mark
-    before, after = (raw[first - 1] if first else " "), (raw[last] if last < len(raw) else " ")
+    stand = "`"  # what lies past a part's edge inside the selection is no white space
+    before = raw[first - 1] if first else stand if reading.inside[0] else " "
+    after = raw[last] if last < len(raw) else stand if reading.inside[1] else " "
     if reading.reader.keep_glob_stars:  # `markdown_rules._written_stars`
         more = raw[last + 1] if last + 1 < len(raw) else " "
         if "/" in (before, after) or (after == "." and not more.isspace()):
