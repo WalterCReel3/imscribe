@@ -1536,7 +1536,8 @@ _ESCAPED = re.compile(r"[\\`*_\[\]<>$~|]|&(?=#?\w+;)")
 _PUNCTUATION = frozenset("!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~")  # CommonMark's ASCII punctuation
 _LINE_START = re.compile(r"(?m)^( *)(?:([#>+=-])|(\d+)([.)]))")
 _LINE_MARKED = re.compile(  # a line start a reader that is not the default reads as a mark
-    r"(?m)^( *)(?:(>|#(?=#*(?:[ \t]|$))|[-+](?=[ \t]|$)|[=-](?=[=-]* *$))|(\d+)([.)])(?=[ \t]|$))"
+    r"(?m)^( *)(?:(>|#(?=#*(?:[ \t]|$))|[-+](?=[ \t]|$)|[=-](?=[=-]* *$)"
+    r"|_(?=(?: *_){2,} *$))|(\d+)([.)])(?=[ \t]|$))"
 )
 _AUTOLINK = re.compile(r"<(?:[A-Za-z][A-Za-z0-9+.-]{1,31}:|[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@)")
 _STARS = re.compile(r"\*+")
@@ -1935,7 +1936,8 @@ def selection_markdown(
     backslash under `backslashes_as_written`. Protected is a backslash, and
     under `backslashes_as_written` (where the reader would set that backslash
     as text) a numeric character reference such as `&#42;`. `$`, a backtick and
-    `&` before an entity are always protected.
+    `&` before an entity are always protected, and so is the first `_`, `-` or
+    `=` of a line of only those (a thematic break or setext underline).
     """
     if isinstance(block, MarkdownRule):
         return "---"

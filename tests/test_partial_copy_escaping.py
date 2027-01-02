@@ -159,6 +159,17 @@ CASES = [
     ("&#35; x", "# x", GLOB, "\\# x"),
     ("1&#46; x", "1. x", HTML, "1\\. x"),
     ("&gt; x", "> x", HTML, "\\> x"),
+    # a line of only `_`, `*`, `-` or `=` is a rule or an underline: its first mark is protected
+    ("a ___ b", "___", R, "&#95;__"),
+    ("a ___ b", "___", GLOB, "\\___"),
+    ("a _ _ _ b", "_ _ _", R, "&#95; _ _"),
+    ("a _ _ _ b", "_ _ _", GLOB, "\\_ _ _"),
+    ("a *** b", "***", R, "&#42;&#42;&#42;"),
+    ("a *** b", "***", GLOB, "\\*\\*\\*"),
+    ("a * * * b", "* * *", R, "&#42; * *"),
+    ("a * * * b", "* * *", GLOB, "\\* * *"),
+    ("a __ b", "__", R, "__"),
+    ("a_b_c", "a_b_c", GLOB, "a_b_c"),
 ]
 
 
@@ -177,6 +188,15 @@ def test_the_brief_example_copies_as_it_reads() -> None:
     copy = _copy(GLOBS, "close_run and rm **/*.py", R)
     assert copy == "close_run and rm **/*.py"
     assert _block(copy, R).text == "close_run and rm **/*.py"
+
+
+@pytest.mark.parametrize("reader", [R, GLOB], ids=["R", "glob"])
+@pytest.mark.parametrize("selected", ["___", "_ _ _", "***", "* * *"])
+def test_a_selection_that_is_only_a_rule_reads_back_as_text(
+    selected: str, reader: ReaderOptions
+) -> None:
+    copy = _copy(f"a {selected} b", selected, reader)
+    assert _block(copy, reader).text == selected
 
 
 # --- 2. typed backslashes ----
