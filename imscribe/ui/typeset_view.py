@@ -2528,7 +2528,9 @@ class TypesetView:
             piece = (
                 span.of(text)
                 if whole or not exact
-                else _markdown.selection_markdown(block, start, end, self.theme, first_line, reader)
+                else _markdown._selection_markdown(
+                    block, start, end, self.theme, first_line, reader, bool(self.math)
+                )
             )
             if not pieces:
                 # In a list or quote as parsed, not as styled: a theme may indent neither.

@@ -1649,6 +1649,7 @@ def _inline(
     end: int,
     marks: dict[int, str],
     reader: ReaderOptions | None = None,
+    math: bool = True,
 ) -> str:
     """
     Characters `[start, end)` of a text or a cell as inline Markdown.
@@ -1656,7 +1657,8 @@ def _inline(
     `reader` is what the block was read with: `backslashes_as_written` has the
     backslash of a pair written as it is, and `show_link_destinations` has
     the destination the reader added to a link's text left out (the link
-    writes its own).
+    writes its own). Under a reader that is not the default, `math` off
+    leaves `$` bare.
     """
     for found in block.formulas:  # a formula is never cut in half
         if found.state == "set" and found.start < end and start < found.end:
@@ -1671,6 +1673,16 @@ def _inline(
         else None
     )
     pipes = not isinstance(block, MarkdownCell) and "\n" not in block.text
+    ticks: frozenset[int] = frozenset()  # backticks no code span or fence could pair with
+    if custom and not any(r.face in (5, 6) and r.start < end and start < r.end for r in block.runs):
+        lots = list(re.finditer(r"`+", block.text[start:end]))
+        sizes = collections.Counter(len(tick[0]) for tick in lots)
+        ticks = frozenset(
+            start + at
+            for tick in lots
+            if len(tick[0]) < 3 and sizes[len(tick[0])] == 1
+            for at in range(*tick.span())
+        )
 
     def seen(at: int) -> tuple[int, LinkRange | None]:  # the face and the link at a character
         face = next((run.face for run in block.runs if run.start <= at < run.end), 0)
@@ -1712,6 +1724,8 @@ def _inline(
                 pipes,
                 (bool(own or touching(first - 1, link)), bool(own or touching(last, link))),
                 not at,
+                math,
+                ticks,
             )
             if custom
             else None
@@ -1798,6 +1812,8 @@ class _Reading(NamedTuple):
     pipes: bool  # a `|` is text: the block is no cell and has no line end
     marked: tuple[bool, bool]  # an emphasis mark is written against the part's start, its end
     line: bool  # the part begins a line
+    math: bool  # the reading has formulas: `$` is a mark
+    ticks: frozenset[int]  # the backticks (character numbers in the block) that are text
 
 
 def _protect(char: str, paired: frozenset[int] | None) -> str:
@@ -1810,6 +1826,8 @@ def _is_text(hit: re.Match[str], reading: _Reading) -> bool:
     raw, at, char = hit.string, hit.start(), hit.group()
     if char == "<":
         return reading.reader.html_as_text and not _AUTOLINK.match(raw, at)
+    if char == "$":
+        return not reading.math
     if char == "~":
         return "~~~" not in raw[max(at - 2, 0) : at + 3]
     if char == "|":
@@ -1852,7 +1870,7 @@ def _escaped(
     """
     if paired is not None and (hit.group() == "\\" or first + hit.start() in paired):
         return hit.group()  # `backslashes_as_written`: the reader sets a backslash as it is
-    if reading is not None and _is_text(hit, reading):
+    if reading is not None and (_is_text(hit, reading) or first + hit.start() in reading.ticks):
         return hit.group()
     return _protect(hit.group(), paired)
 
@@ -1863,6 +1881,7 @@ def _table_markdown(
     end: int,
     marks: dict[int, str],
     reader: ReaderOptions | None = None,
+    math: bool = True,
 ) -> str:
     rows = [*([block.header] if block.header else []), *block.rows]
     spans = cell_spans(rows)  # type: ignore[arg-type]  # cells with a `text`, as it asks
@@ -1876,13 +1895,14 @@ def _table_markdown(
         for number, column in hit:
             cell, first = rows[number][column], spans[number][column][0]
             return _inline(
-                cell, max(start - first, 0), min(end - first, len(cell.text)), marks, reader
+                cell, max(start - first, 0), min(end - first, len(cell.text)), marks, reader, math
             )
         return ""
 
     def line(cells: Sequence[MarkdownCell | str]) -> str:
         done = (
-            c if isinstance(c, str) else _inline(c, 0, len(c.text), marks, reader) for c in cells
+            c if isinstance(c, str) else _inline(c, 0, len(c.text), marks, reader, math)
+            for c in cells
         )
         return "| " + " | ".join(_PIPE.sub(r"\\|", c).replace("\n", "<br>") for c in done) + " |"
 
@@ -1935,18 +1955,34 @@ def selection_markdown(
     `**/*.py` are copied as they are, `<tag>` under `html_as_text`, and a
     backslash under `backslashes_as_written`. Protected is a backslash, and
     under `backslashes_as_written` (where the reader would set that backslash
-    as text) a numeric character reference such as `&#42;`. `$`, a backtick and
-    `&` before an entity are always protected, and so is the first `_`, `-` or
-    `=` of a line of only those (a thematic break or setext underline).
+    as text) a numeric character reference such as `&#42;`. `&` before an entity
+    is always protected, and so is `$` (bare when a view reads with math off),
+    and a backtick (bare if shorter than 3, the only run of its length in the
+    selection, and the selection has no code), and the first `_`, `-` or `=`
+    of a line of only those (a thematic break or setext underline).
+    This function does not know the math setting, so it protects `$`; a view passes its own.
     """
+    return _selection_markdown(block, start, end, theme, first_line, reader, True)
+
+
+def _selection_markdown(
+    block: MarkdownBlock,
+    start: int,
+    end: int,
+    theme: Theme,
+    first_line: str,
+    reader: ReaderOptions | None,
+    math: bool,
+) -> str:
+    """`selection_markdown` for a reading with `math` on or off (off leaves `$` bare)."""
     if isinstance(block, MarkdownRule):
         return "---"
     if isinstance(block, MarkdownCode):
         ticks = _ticks(block.text, 3)
         return f"{ticks}{block.language}\n{block.text[start:end]}\n{ticks}"
     if isinstance(block, MarkdownTable):
-        return _table_markdown(block, start, end, _marks(BlockKind.PARAGRAPH, theme), reader)
-    body = _inline(block, start, end, _marks(block.kind, theme, block.style), reader)
+        return _table_markdown(block, start, end, _marks(BlockKind.PARAGRAPH, theme), reader, math)
+    body = _inline(block, start, end, _marks(block.kind, theme, block.style), reader, math)
     prefix, heading = source_prefix(first_line)[0], block.kind.name.startswith("HEADING")
     hashes = "#" * int(block.kind.name[-1]) + " " if heading else ""
     lead = "" if block.kind is BlockKind.CODE else prefix + hashes
