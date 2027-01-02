@@ -38,10 +38,18 @@ existing `ReaderOptions` are honoured by a partial copy.
   - A `#` run, `-`, `+`, or `1.` / `1)` at a line start is escaped only before
     a space, tab or line end (so `--force`, `#tag` and `1.5` stay bare), and so
     is the first `=` or `-` of a line of only those (a setext underline).
+  - `$` stays bare when the view reads with math off (`TypesetView` passes its own
+    setting, and pptmstr reads with math off), so `costs $5` copies as it is; it is
+    protected when math is on, and by the public `selection_markdown`, which is not
+    told the setting and so protects it.
+  - A backtick run shorter than three stays bare when it is the only run of its
+    length in the selection and the selection holds no code (a lone backtick in
+    ``a ` b``); otherwise it is protected, because a code span's delimiters could pair
+    with it, or three at a line start could open a fence.
   - A backslash is still escaped (unless `backslashes_as_written` shows it).
 
   The property held by the tests: parsing the copy with the same reader gives
-  the text that was selected, with the two exceptions under **Limits**.
+  the text that was selected, with the exceptions under **Limits**.
 - **Under `backslashes_as_written`** a backslash is shown, so it cannot protect
   anything; a character that needs protection is written as a numeric
   character reference (`&#42;`), which every reader reads back as the bare
@@ -50,10 +58,11 @@ existing `ReaderOptions` are honoured by a partial copy.
 - **Unchanged:** with `reader` `None` or `ReaderOptions()` (the reading there has
   always been) a copy is byte for byte what 0.5.1 wrote. Any other reader
   switches the rule, including one that changes no inline reading
-  (`show_fence_info` alone). `$`, the backtick and an `&` that begins an entity
-  stay protected under every reader, so under `backslashes_as_written` they are
-  `&#36;`, `&#96;` and `&#38;`.
-- **Limits:** the round trip does not hold in two cases, and neither is fixed
+  (`show_fence_info` alone). An `&` that begins an entity stays protected under
+  every reader, so under `backslashes_as_written` it is `&#38;`; `$` and the
+  backtick stay protected wherever the rules above do not leave them bare (under
+  `backslashes_as_written`, `&#36;` and `&#96;`).
+- **Limits:** the round trip does not hold in three cases, and none is fixed
   here.
   - Under `show_link_destinations` a link always writes its whole
     `](destination)`, so a selection that cuts a link does not read back as the
@@ -64,6 +73,9 @@ existing `ReaderOptions` are honoured by a partial copy.
     digits: the emphasis mark itself is read as a glob star (the documented
     limit of `markdown_rules._written_stars`), so it copies and reads back as in
     0.5.1, unchanged.
+  - Backtick runs are judged over the whole selected text, so a pair of single
+    backticks split across a bold or link boundary could still pair up in the copy
+    and read back as code. That is implausible in real text and is left unguarded.
 
 ## [0.5.1] - unreleased
 

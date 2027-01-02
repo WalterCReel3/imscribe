@@ -2158,15 +2158,34 @@ choices in it that are not obvious from the code.
   `+`, `1.` or `1)` is escaped only before a space, tab or line end (so
   `--force`, `#tag`, `1.5` stay bare), and the first `=` or `-` of a line of
   only those is protected. A backslash is escaped unless
-  `backslashes_as_written` shows it. `$`, the backtick and an `&` that begins an
-  entity stay protected: they are marks in the default reading and the fix did
-  not judge them in context (so under `backslashes_as_written` they are
-  `&#36;`, `&#96;`, `&#38;`).
+  `backslashes_as_written` shows it. An `&` that begins an entity stays
+  protected (`&#38;` under `backslashes_as_written`): it is a mark in every
+  reading and the fix did not judge it in context. `$` and the backtick are
+  judged, as the next two bullets say, and protected otherwise (`&#36;`,
+  `&#96;` under `backslashes_as_written`).
+- **`$` is bare when the view reads with math off.** pptmstr reads with math off,
+  so a partial copy of `costs $5` had to come out as it is and not as
+  `costs &#36;5`; the coordinator raised it on review of the hand-over
+  (dq-a22ee3fbdc34). `ReaderOptions` has no math field, so `TypesetView` passes
+  its own `math` setting to a private `_selection_markdown`, which carries it
+  down. The public `selection_markdown` is not told the setting, so it treats
+  math as on and protects `$`: its output for every input is as it was, and a
+  view passes its own. Under the default reader `$` is protected whatever the
+  setting (byte for byte 0.5.1).
+- **A lone backtick is bare.** A backtick run in the non-code part is bare when it
+  is shorter than three, no other run of its length is in the selection, and the
+  selection overlaps no code run: a code span's delimiters could pair with it,
+  and three at a line start is a fence. Anything else is protected as before.
+  **Known limit:** the runs are counted over the whole selected text, so a pair of
+  single backticks split across a bold or link boundary could still pair up in
+  the copy and read back as code. That is implausible in real text, so it is left
+  unguarded (nothing added "to be safe"). Found by reading the code; it has not
+  been run.
 - **The round-trip property**, held by `tests/test_partial_copy_escaping.py`:
   parsing a copy with the same reader gives the text that was selected. It is
   asserted under the reader the ask names, under `html_as_text`, `keep_glob_stars`
   and `backslashes_as_written` alone, and for selections whose ends are not white
-  space. **Two carve-outs**, neither fixed here. (1) Under
+  space. **Three carve-outs**, none fixed here. (1) Under
   `show_link_destinations` a link always writes its whole `](destination)`, so a
   selection that cuts a link (ends inside its text, or lies in its shown
   destination) cannot read back as the selection; `tests/test_copy_source.py`
@@ -2178,7 +2197,7 @@ choices in it that are not obvious from the code.
   emphasis mark itself is read as a glob star (`_written_stars`' documented
   limit, not a character the copy can protect), so it copies and reads back as
   in 0.5.1. The samples avoid it; exact strings for the bold run ending in a
-  glob star are pinned. The property is not asserted under the default reader
+  glob star are pinned. (3) The backtick limit in the bullet above. The property is not asserted under the default reader
   (that is pinned to 0.5.1 byte for byte) nor under `images_as_text`,
   `show_fence_info` or `show_link_destinations` alone.
 
