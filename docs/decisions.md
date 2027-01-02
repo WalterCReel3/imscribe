@@ -2119,3 +2119,50 @@ rows); 4.2.0 against 4.4.0, 457; 4.3.0 against 4.4.0, 427. No runtime cap:
 `markdown-it-py>=4.1` is as it was. The rest of 4.4.0's changelog (#504,
 #514, #491, #480) was looked for in the fuzz atoms and nothing differed; it
 was not read as a list, and the suite does not pin it.
+
+## A partial copy escapes what the reader would read as a mark (2027-01-02)
+
+Written for 0.5.2, which nothing here says is released; the tag `v0.5.2` is the
+owner's to push. The work is the fix pptmstr's `CopySource` wiring waits for
+(dq-a22ee3fbdc34: the pptmstr change is held until this ships, then its pin moves
+to 0.5.2). No name in `__all__` is added or changed, no option is added, and
+`requires_dist` is as in 0.5.1. The behaviour is in `CHANGELOG.md`; these are the
+choices in it that are not obvious from the code.
+
+- **Under `backslashes_as_written` protection is a numeric character reference,
+  not a backslash.** That option reads `a \* b` as the six characters it shows,
+  so a backslash written to protect a `*` reads back as text and the copy no longer
+  parses to the selection (0.5.1 wrote that backslash all the same). `&#42;`
+  reads back as the bare character under every reader, so it is what protects
+  there, and the same swap applies to a line-start `#`, `>`, `+`, `-` or `1.`.
+  A character inside a backslash pair the user typed is still left as written,
+  except that a pair whose backslash lies before the selection is judged as
+  unpaired (selecting `<b>` out of `\<b>` must not copy as raw HTML).
+- **`ReaderOptions()` copies as `None` does.** Everywhere else in the library it
+  is "the reading there has always been", so a copy under it is byte for byte
+  0.5.1's. Any other reader, even one that changes no inline reading
+  (`show_fence_info` alone), switches to the rule below; a finer test of "does
+  this option change the copy" would be a second place to keep in step with the
+  parser for no reader anyone has.
+- **The rule per character**, under a non-default reader: `_` is bare (imscribe
+  never reads it as emphasis); `*` is bare where `keep_glob_stars`' rule keeps the
+  run as text, or with white space (or the selection's edge) on both sides and
+  not at a line start; `<` is bare under `html_as_text` unless an autolink could
+  begin there; `>` is bare unless at a line start; `~` is escaped only in a run of 3 or more; `|` only in a table cell or a text holding a line end; `[` only inside a link; `]` only inside a link or before `(` or `:`; a line-start `#` run, `-`, `+`, `1.` only before a space, tab or line end (so `--force`, `#tag`, `1.5` stay
+  bare). `$`, the backtick and an `&` that begins an entity stay protected: they
+  are marks in the default reading and the fix did not judge them in context (so
+  under `backslashes_as_written` they are `&#36;`, `&#96;`, `&#38;`).
+- **The round-trip property**, held by `tests/test_partial_copy_escaping.py`:
+  parsing a copy with the same reader gives the text that was selected. It is
+  asserted under the reader the ask names, under `html_as_text`, `keep_glob_stars`
+  and `backslashes_as_written` alone, and for selections whose ends are not white
+  space. **Carve-out:** under `show_link_destinations` a link always writes its
+  whole `](destination)`, so a selection that cuts a link (ends inside its text,
+  or lies in its shown destination) cannot read back as the selection;
+  `tests/test_copy_source.py` already pins that behaviour, and the property is
+  asserted for selections holding no part of a link or whole links. It is not
+  asserted under the default reader (that is pinned to 0.5.1 byte for byte) nor
+  under `images_as_text`, `show_fence_info` or `show_link_destinations` alone.
+
+**Not run** by this entry: pptmstr was not run on this build, and nothing was
+drawn in a window.

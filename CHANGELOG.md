@@ -7,6 +7,45 @@ the first change after 0.2.0; earlier history is in `docs/status.md`,
 
 ## [Unreleased]
 
+## [0.5.2] - unreleased
+
+A fix to 0.5.1's Markdown copy, on the tag `v0.5.2`, **which is the owner's to
+push**. Nothing here is released. No name in `__all__` is added or changed and
+`requires_dist` is as in 0.5.1; no option is added either: the fix is in how the
+existing `ReaderOptions` are honoured by a partial copy.
+
+### Fixed
+
+- A partial Markdown copy (`selection_markdown`, so `TypesetView.selected_markdown`
+  and Ctrl+C) escaped every Markdown character in the text it took, whatever
+  `reader=` the view was built with, so the same words copied differently
+  depending on whether the selection reached both ends of the block: under a
+  reader with `keep_glob_stars`, `close_run and rm **/*.py` copied as
+  `close\_run and rm \*\*/\*.py` from inside a block and verbatim from a whole
+  one. Under a non-default `ReaderOptions` a character is now escaped only where
+  that reader would read it as a mark: `_` is never escaped (imscribe never reads
+  it as emphasis); `*` stays bare where `keep_glob_stars` keeps it as text or
+  where white space (or the selection's edge) is on both sides; `<` stays bare
+  under `html_as_text` unless it begins an autolink, and a `>` that is not at a
+  line start is never escaped; `|`, `~`, `[` and `]` and a line-start `#`, `-`,
+  `+` or `1.` are escaped only where they would mark something. The property held by the tests: parsing the copy with the same
+  reader gives the text that was selected.
+- **Under `backslashes_as_written`** a backslash is shown, so it cannot protect
+  anything; a character that needs protection is written as a numeric
+  character reference (`&#42;`), which every reader reads back as the bare
+  character. That includes the `*` that 0.5.1 protected with a backslash under
+  that option (the copy read back with the backslash shown).
+- **Unchanged:** with `reader` `None` or `ReaderOptions()` (the reading there has
+  always been) a copy is byte for byte what 0.5.1 wrote. Any other reader
+  switches the rule, including one that changes no inline reading
+  (`show_fence_info` alone). `$`, the backtick and an `&` that begins an entity
+  stay protected under every reader, so under `backslashes_as_written` they are
+  `&#36;`, `&#96;` and `&#38;`.
+- **Limit:** under `show_link_destinations` a link always writes its whole
+  `](destination)`, so a selection that cuts a link does not read back as the
+  selection (as in 0.5.1); the round trip is held for selections that contain no
+  part of a link, or whole links.
+
 ## [0.5.1] - unreleased
 
 A fix to 0.5.0's Markdown copy, on the tag `v0.5.1`, **which is the owner's to
