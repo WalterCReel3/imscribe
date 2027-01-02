@@ -23,13 +23,25 @@ existing `ReaderOptions` are honoured by a partial copy.
   reader with `keep_glob_stars`, `close_run and rm **/*.py` copied as
   `close\_run and rm \*\*/\*.py` from inside a block and verbatim from a whole
   one. Under a non-default `ReaderOptions` a character is now escaped only where
-  that reader would read it as a mark: `_` is never escaped (imscribe never reads
-  it as emphasis); `*` stays bare where `keep_glob_stars` keeps it as text or
-  where white space (or the selection's edge) is on both sides; `<` stays bare
-  under `html_as_text` unless it begins an autolink, and a `>` that is not at a
-  line start is never escaped; `|`, `~`, `[` and `]` and a line-start `#`, `-`,
-  `+` or `1.` are escaped only where they would mark something. The property held by the tests: parsing the copy with the same
-  reader gives the text that was selected.
+  that reader would read it as a mark:
+  - `_` stays bare, because imscribe never reads it as emphasis; the one
+    exception is a line of nothing but three or more `_` (spaces allowed), whose
+    first `_` is protected, being a thematic break.
+  - A `*` stays bare where `keep_glob_stars` keeps its run as text, or where
+    white space (or the selection's edge) is on both sides and it does not begin
+    a line; a `*` written against an emphasis mark is protected.
+  - `<` stays bare under `html_as_text` unless an autolink could begin there.
+    `>` is escaped only at a line start.
+  - `~` is escaped only in a run of three or more; `|` only in a table cell or
+    in a block whose text has a line end; `[` only inside a link's text; `]`
+    only inside a link's text or before `(` or `:`.
+  - A `#` run, `-`, `+`, or `1.` / `1)` at a line start is escaped only before
+    a space, tab or line end (so `--force`, `#tag` and `1.5` stay bare), and so
+    is the first `=` or `-` of a line of only those (a setext underline).
+  - A backslash is still escaped (unless `backslashes_as_written` shows it).
+
+  The property held by the tests: parsing the copy with the same reader gives
+  the text that was selected, with the two exceptions under **Limits**.
 - **Under `backslashes_as_written`** a backslash is shown, so it cannot protect
   anything; a character that needs protection is written as a numeric
   character reference (`&#42;`), which every reader reads back as the bare
@@ -41,10 +53,17 @@ existing `ReaderOptions` are honoured by a partial copy.
   (`show_fence_info` alone). `$`, the backtick and an `&` that begins an entity
   stay protected under every reader, so under `backslashes_as_written` they are
   `&#36;`, `&#96;` and `&#38;`.
-- **Limit:** under `show_link_destinations` a link always writes its whole
-  `](destination)`, so a selection that cuts a link does not read back as the
-  selection (as in 0.5.1); the round trip is held for selections that contain no
-  part of a link, or whole links.
+- **Limits:** the round trip does not hold in two cases, and neither is fixed
+  here.
+  - Under `show_link_destinations` a link always writes its whole
+    `](destination)`, so a selection that cuts a link does not read back as the
+    selection (as in 0.5.1); the property holds for selections that contain no
+    part of a link, or whole links.
+  - Under `keep_glob_stars`, a selection whose bold or italic run starts or ends
+    against `/`, against `.` followed by a non-space, or between letters or
+    digits: the emphasis mark itself is read as a glob star (the documented
+    limit of `markdown_rules._written_stars`), so it copies and reads back as in
+    0.5.1, unchanged.
 
 ## [0.5.1] - unreleased
 

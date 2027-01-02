@@ -2145,24 +2145,42 @@ choices in it that are not obvious from the code.
   this option change the copy" would be a second place to keep in step with the
   parser for no reader anyone has.
 - **The rule per character**, under a non-default reader: `_` is bare (imscribe
-  never reads it as emphasis); `*` is bare where `keep_glob_stars`' rule keeps the
-  run as text, or with white space (or the selection's edge) on both sides and
-  not at a line start; `<` is bare under `html_as_text` unless an autolink could
-  begin there; `>` is bare unless at a line start; `~` is escaped only in a run of 3 or more; `|` only in a table cell or a text holding a line end; `[` only inside a link; `]` only inside a link or before `(` or `:`; a line-start `#` run, `-`, `+`, `1.` only before a space, tab or line end (so `--force`, `#tag`, `1.5` stay
-  bare). `$`, the backtick and an `&` that begins an entity stay protected: they
-  are marks in the default reading and the fix did not judge them in context (so
-  under `backslashes_as_written` they are `&#36;`, `&#96;`, `&#38;`).
+  never reads it as emphasis), except the first `_` of a line of nothing but three
+  or more `_` (spaces allowed), which is a thematic break and is protected, like
+  the `=`/`-` line below. `*` is bare where `keep_glob_stars`' rule
+  (`_written_stars`) keeps the run as text, or with white space (or the
+  selection's edge) on both sides and not at a line start; a `*` with an
+  emphasis mark written against its run is protected. `<` is bare under
+  `html_as_text` unless an autolink could begin there; `>` is bare unless at a
+  line start. `~` is escaped only in a run of 3 or more; `|` only in a table cell
+  or in a block whose text holds a line end; `[` only inside a link's text; `]`
+  only inside a link's text or before `(` or `:`. A line-start `#` run, `-`,
+  `+`, `1.` or `1)` is escaped only before a space, tab or line end (so
+  `--force`, `#tag`, `1.5` stay bare), and the first `=` or `-` of a line of
+  only those is protected. A backslash is escaped unless
+  `backslashes_as_written` shows it. `$`, the backtick and an `&` that begins an
+  entity stay protected: they are marks in the default reading and the fix did
+  not judge them in context (so under `backslashes_as_written` they are
+  `&#36;`, `&#96;`, `&#38;`).
 - **The round-trip property**, held by `tests/test_partial_copy_escaping.py`:
   parsing a copy with the same reader gives the text that was selected. It is
   asserted under the reader the ask names, under `html_as_text`, `keep_glob_stars`
   and `backslashes_as_written` alone, and for selections whose ends are not white
-  space. **Carve-out:** under `show_link_destinations` a link always writes its
-  whole `](destination)`, so a selection that cuts a link (ends inside its text,
-  or lies in its shown destination) cannot read back as the selection;
-  `tests/test_copy_source.py` already pins that behaviour, and the property is
-  asserted for selections holding no part of a link or whole links. It is not
-  asserted under the default reader (that is pinned to 0.5.1 byte for byte) nor
-  under `images_as_text`, `show_fence_info` or `show_link_destinations` alone.
+  space. **Two carve-outs**, neither fixed here. (1) Under
+  `show_link_destinations` a link always writes its whole `](destination)`, so a
+  selection that cuts a link (ends inside its text, or lies in its shown
+  destination) cannot read back as the selection; `tests/test_copy_source.py`
+  already pins that behaviour, and the property is asserted for selections
+  holding no part of a link or whole links (the test applies that filter under
+  every reader, though the cut is only a problem under this option). (2) Under
+  `keep_glob_stars`, a selection whose bold or italic run starts or ends against
+  `/`, against `.` followed by a non-space, or between letters or digits: the
+  emphasis mark itself is read as a glob star (`_written_stars`' documented
+  limit, not a character the copy can protect), so it copies and reads back as
+  in 0.5.1. The samples avoid it; exact strings for the bold run ending in a
+  glob star are pinned. The property is not asserted under the default reader
+  (that is pinned to 0.5.1 byte for byte) nor under `images_as_text`,
+  `show_fence_info` or `show_link_destinations` alone.
 
 **Not run** by this entry: pptmstr was not run on this build, and nothing was
 drawn in a window.
