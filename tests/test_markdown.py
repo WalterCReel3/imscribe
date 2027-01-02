@@ -623,6 +623,18 @@ def test_the_face_for_a_run_is_resolved_against_the_blocks_own_face(theme: Theme
     assert theme.face_for(BlockKind.HEADING_2, Emphasis(bold=True, code=True)) is Face.CODE
 
 
+def test_face_over_is_face_for_with_the_base_face_given(theme: Theme) -> None:
+    """`face_for` asks `face_over` with the block's face: the two agree for every kind."""
+    for kind in BlockKind:
+        for bold in (False, True):
+            for italic in (False, True):
+                for code in (False, True):
+                    emphasis = Emphasis(bold=bold, italic=italic, code=code)
+                    base = theme.style(kind).font.face
+                    assert theme.face_over(base, emphasis) is theme.face_for(kind, emphasis)
+    assert theme.face_over(Face.PROSE_ITALIC, Emphasis(bold=True)) is Face.PROSE_BOLD_ITALIC
+
+
 def test_interword_glue_at_the_neutral_factor_costs_nothing(theme: Theme) -> None:
     assert interword_glue(300) == interword_glue(300, 1000)
 

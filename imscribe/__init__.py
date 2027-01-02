@@ -246,7 +246,7 @@ if TYPE_CHECKING:  # pragma: no cover - for type checkers; see the module docstr
     from imscribe.ui.typeset_stream_view import TypesetStreamView
     from imscribe.ui.typeset_view import Hosted, HostFor, SetLine, TypesetUnavailable, TypesetView
 
-__version__ = "0.5.0"
+__version__ = "0.5.1"
 """
 This imscribe's version, as a host reads it at run time.
 
@@ -290,6 +290,10 @@ What the number says (an agent's decision, 2026-10-12; `docs/decisions.md`):
   `0.4.1`; it is `0.5.0` on the precedent of `0.3.0` and `0.4.0` (added API
   took the middle number, the lead's choice) and because the pptmstr pin plan
   names it. Reversible until a tag is pushed; `CHANGELOG.md` has the list.
+- `0.5.1` (made 2026-12-30) fixes the emphasis marks of a partial Markdown copy
+  of a heading set as another level (`selection_markdown` tells them from the
+  block's own style); no name in `__all__` is added or changed (`Theme` gains one method,
+  `face_over`), so it is the last number by the rule above. `CHANGELOG.md` has the list.
 
 Not in `__all__`: it is not one of the names of the surface, and
 `from imscribe import *` does not need it.

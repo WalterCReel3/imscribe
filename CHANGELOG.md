@@ -7,6 +7,39 @@ the first change after 0.2.0; earlier history is in `docs/status.md`,
 
 ## [Unreleased]
 
+## [0.5.1] - unreleased
+
+A fix to 0.5.0's Markdown copy, on the tag `v0.5.1`, **which is the owner's to
+push**. No name in `__all__` is added or changed (one method, `Theme.face_over`, is
+added to `Theme`); `requires_dist` is as in 0.5.0.
+
+### Fixed
+
+- A partial Markdown copy of a heading set as another level (pptmstr's
+  `demoted(n)`: the kind is kept and the style is another level's) told its
+  emphasis marks from the **view's** theme and not from the block's own style,
+  so a block parsed with one theme and shown in another got its bold and italic
+  marks from the wrong base (`# alpha **bold** *it* end` parsed demoted by 5
+  and shown in a theme demoted by 0 copied as `# pha *bold* it en`; it is now
+  `# pha **bold** it en`). `selection_markdown` takes the base face from
+  `block.style` (through the new `Theme.face_over(base, emphasis)`, which
+  `Theme.face_for` calls; it builds no `Theme`, so Ctrl+C cannot raise).
+  **Scope:** a string-fed view, and a block view whose blocks were set in the
+  view's own theme, copy byte for byte as 0.5.0 did; blocks set in another
+  theme (demoted headings, a stream's live blocks under a `live_theme` with
+  other faces) now take their marks from their own face. This covers the
+  per-kind base face only: a parse theme with a different `faces` table is
+  still read against the view's. A table's cells are as they were.
+
+### Known limits (not changed in 0.5.1, older than it)
+
+- A table's cells are copied with the view theme's PARAGRAPH marks, though they
+  are set in the TABLE style: under a theme whose TABLE face differs from
+  PARAGRAPH's (pptmstr's `Prose=Monospace` with `Tables=Proportional`) emphasis
+  in a partly copied cell is lost.
+- With an all-monospace prose face (`Faces.mono()`) a partial copy writes every
+  run as a code span, not only bold.
+
 ## [0.5.0] - unreleased
 
 The version is the lead's choice, because the release adds public API
