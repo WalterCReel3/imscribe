@@ -1568,10 +1568,23 @@ def source_prefix(first_line: str, code: bool = False) -> tuple[str, Callable[[s
     return prefix, strip
 
 
-def _marks(kind: BlockKind, theme: Theme) -> dict[int, str]:
-    """The emphasis mark of each face in a `kind` block; its own base face has none."""
+def _marks(kind: BlockKind, theme: Theme, style: BlockStyle | None = None) -> dict[int, str]:
+    """
+    The emphasis mark of each face in a `kind` block; its own base face has none.
+
+    The base is the face of `style`, the block's own, when it is given: a
+    block parsed with another theme (pptmstr's `demoted(n)`, a heading set as
+    another level with its kind kept) set its runs against that style, and
+    `Theme.face_for` reads nothing else per kind. Without `style` the base is
+    the view theme's face for `kind`, as it always was. The base goes to
+    `Theme.face_over`, which `face_for` calls, so no `Theme` is built (its
+    validation could raise on a copy) and the two cannot drift. Only the
+    per-kind base face is the block's own: `theme.faces`, the table that maps
+    a weight to a face, is still the view's.
+    """
+    base = (theme.style(kind) if style is None else style).font.face
     flags = ((0, 0, ""), (1, 0, "**"), (0, 1, "*"), (1, 1, "***"))
-    made = [(theme.face_for(kind, Emphasis(bold=bool(b), italic=bool(i))), m) for b, i, m in flags]
+    made = [(theme.face_over(base, Emphasis(bold=bool(b), italic=bool(i))), m) for b, i, m in flags]
     return {face_role(face): mark for face, mark in reversed(made)}  # the first mark of a face wins
 
 
@@ -1806,7 +1819,9 @@ def selection_markdown(
     titles, white-space runs, a column's unset alignment (written `:---`), an
     ATX closing `#`, H5's bold and italic, and a code block, rule or table
     nested in a list or quote. A refused formula is written as code, a
-    table takes paragraph marks, a monospace body face writes bold as code,
+    table takes the view theme's paragraph marks (cells set in a TABLE face
+    that is not PARAGRAPH's lose their emphasis), a monospace body face
+    writes every run as code, not only bold (faces 5 and 6 are backticked),
     and a code part ending in a newline gets a blank line before the fence.
     A selection out of a nested list reads back nested under its first piece.
 
@@ -1826,7 +1841,7 @@ def selection_markdown(
         return f"{ticks}{block.language}\n{block.text[start:end]}\n{ticks}"
     if isinstance(block, MarkdownTable):
         return _table_markdown(block, start, end, _marks(BlockKind.PARAGRAPH, theme), reader)
-    body = _inline(block, start, end, _marks(block.kind, theme), reader)
+    body = _inline(block, start, end, _marks(block.kind, theme, block.style), reader)
     prefix, heading = source_prefix(first_line)[0], block.kind.name.startswith("HEADING")
     hashes = "#" * int(block.kind.name[-1]) + " " if heading else ""
     lead = "" if block.kind is BlockKind.CODE else prefix + hashes

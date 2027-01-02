@@ -1030,8 +1030,18 @@ class Theme:
         `faces.code`: see `Faces` for the italic that inference cost a table
         with a proportional face in that role.
         """
+        return self.face_over(self.style(kind).font.face, emphasis)
+
+    def face_over(self, base: Face, emphasis: Emphasis) -> Face:
+        """
+        `face_for` for a block whose own face is `base`, whatever kind it is.
+
+        What `face_for` answers once it has read the block's face: it calls
+        this, so the two cannot drift. A caller holding a block set against
+        another theme's style (pptmstr's `demoted(n)`) asks with that block's
+        face, and builds no `Theme` (whose validation can raise) to do it.
+        """
         faces = self.faces
-        base = self.style(kind).font.face
         if base in faces.monospace:
             return faces.code_bold if emphasis.bold or base is faces.code_bold else faces.code
         if emphasis.code:
