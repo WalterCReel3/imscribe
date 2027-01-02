@@ -7,6 +7,76 @@ the first change after 0.2.0; earlier history is in `docs/status.md`,
 
 ## [Unreleased]
 
+## [0.5.2] - unreleased
+
+A fix to 0.5.1's Markdown copy, on the tag `v0.5.2`, **which is the owner's to
+push**. Nothing here is released. No name in `__all__` is added or changed and
+`requires_dist` is as in 0.5.1; no option is added either: the fix is in how the
+existing `ReaderOptions` are honoured by a partial copy.
+
+### Fixed
+
+- A partial Markdown copy (`selection_markdown`, so `TypesetView.selected_markdown`
+  and Ctrl+C) escaped every Markdown character in the text it took, whatever
+  `reader=` the view was built with, so the same words copied differently
+  depending on whether the selection reached both ends of the block: under a
+  reader with `keep_glob_stars`, `close_run and rm **/*.py` copied as
+  `close\_run and rm \*\*/\*.py` from inside a block and verbatim from a whole
+  one. Under a non-default `ReaderOptions` a character is now escaped only where
+  that reader would read it as a mark:
+  - `_` stays bare, because imscribe never reads it as emphasis; the one
+    exception is a line of nothing but three or more `_` (spaces allowed), whose
+    first `_` is protected, being a thematic break.
+  - A `*` stays bare where `keep_glob_stars` keeps its run as text, or where
+    white space (or the selection's edge) is on both sides and it does not begin
+    a line; a `*` written against an emphasis mark is protected.
+  - `<` stays bare under `html_as_text` unless an autolink could begin there.
+    `>` is escaped only at a line start.
+  - `~` is escaped only in a run of three or more; `|` only in a table cell or
+    in a block whose text has a line end; `[` only inside a link's text; `]`
+    only inside a link's text or before `(` or `:`.
+  - A `#` run, `-`, `+`, or `1.` / `1)` at a line start is escaped only before
+    a space, tab or line end (so `--force`, `#tag` and `1.5` stay bare), and so
+    is the first `=` or `-` of a line of only those (a setext underline).
+  - `$` stays bare when the view reads with math off (`TypesetView` passes its own
+    setting, and pptmstr reads with math off), so `costs $5` copies as it is; it is
+    protected when math is on, and by the public `selection_markdown`, which is not
+    told the setting and so protects it.
+  - A backtick run shorter than three stays bare when it is the only run of its
+    length in the selection and the selection holds no code (a lone backtick in
+    ``a ` b``); otherwise it is protected, because a code span's delimiters could pair
+    with it, or three at a line start could open a fence.
+  - A backslash is still escaped (unless `backslashes_as_written` shows it).
+
+  The property held by the tests: parsing the copy with the same reader gives
+  the text that was selected, with the exceptions under **Limits**.
+- **Under `backslashes_as_written`** a backslash is shown, so it cannot protect
+  anything; a character that needs protection is written as a numeric
+  character reference (`&#42;`), which every reader reads back as the bare
+  character. That includes the `*` that 0.5.1 protected with a backslash under
+  that option (the copy read back with the backslash shown).
+- **Unchanged:** with `reader` `None` or `ReaderOptions()` (the reading there has
+  always been) a copy is byte for byte what 0.5.1 wrote. Any other reader
+  switches the rule, including one that changes no inline reading
+  (`show_fence_info` alone). An `&` that begins an entity stays protected under
+  every reader, so under `backslashes_as_written` it is `&#38;`; `$` and the
+  backtick stay protected wherever the rules above do not leave them bare (under
+  `backslashes_as_written`, `&#36;` and `&#96;`).
+- **Limits:** the round trip does not hold in three cases, and none is fixed
+  here.
+  - Under `show_link_destinations` a link always writes its whole
+    `](destination)`, so a selection that cuts a link does not read back as the
+    selection (as in 0.5.1); the property holds for selections that contain no
+    part of a link, or whole links.
+  - Under `keep_glob_stars`, a selection whose bold or italic run starts or ends
+    against `/`, against `.` followed by a non-space, or between letters or
+    digits: the emphasis mark itself is read as a glob star (the documented
+    limit of `markdown_rules._written_stars`), so it copies and reads back as in
+    0.5.1, unchanged.
+  - Backtick runs are judged over the whole selected text, so a pair of single
+    backticks split across a bold or link boundary could still pair up in the copy
+    and read back as code. That is implausible in real text and is left unguarded.
+
 ## [0.5.1] - unreleased
 
 A fix to 0.5.0's Markdown copy, on the tag `v0.5.1`, **which is the owner's to

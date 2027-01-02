@@ -246,7 +246,7 @@ if TYPE_CHECKING:  # pragma: no cover - for type checkers; see the module docstr
     from imscribe.ui.typeset_stream_view import TypesetStreamView
     from imscribe.ui.typeset_view import Hosted, HostFor, SetLine, TypesetUnavailable, TypesetView
 
-__version__ = "0.5.1"
+__version__ = "0.5.2"
 """
 This imscribe's version, as a host reads it at run time.
 
@@ -294,6 +294,11 @@ What the number says (an agent's decision, 2026-10-12; `docs/decisions.md`):
   of a heading set as another level (`selection_markdown` tells them from the
   block's own style); no name in `__all__` is added or changed (`Theme` gains one method,
   `face_over`), so it is the last number by the rule above. `CHANGELOG.md` has the list.
+- `0.5.2` (made 2027-01-02, not released) makes a partial Markdown copy escape a
+  character only where the view's reader would read it as a mark (under
+  `backslashes_as_written`, protection is a numeric character reference); the
+  default reader copies as in 0.5.1. No name in `__all__` is added or changed
+  and no pin moves, so it is the last number by the rule above.
 
 Not in `__all__`: it is not one of the names of the surface, and
 `from imscribe import *` does not need it.

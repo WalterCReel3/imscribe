@@ -140,7 +140,7 @@ R2-SMALL, an agent.
 
 To use it in an application:
 
-    pip install imscribe   # 0.5.1: brings imgui-bundle 1.92.900 and imtypeset 0.4.3.192900
+    pip install imscribe   # 0.5.2: brings imgui-bundle 1.92.900 and imtypeset 0.4.3.192900
 
 imtypeset, and so text, comes with it on CPython 3.11 to 3.14 on Apple
 Silicon macOS 14 or later and on Linux x86-64 with glibc 2.28 or later;
@@ -199,7 +199,7 @@ be loaded from a second virtualenv either: imtypeset's gate answers that it
 found two copies of imgui-bundle.
 
 imtypeset's tag `v0.4.3`, commit `0bac066`, as the wheel
-`imtypeset==0.4.3.192900` from PyPI, is what 0.2.0, 0.3.0, 0.4.0, 0.5.0 and 0.5.1 require (`v0.4.1`,
+`imtypeset==0.4.3.192900` from PyPI, is what 0.2.0, 0.3.0, 0.4.0, 0.5.0, 0.5.1 and 0.5.2 require (`v0.4.1`,
 commit `e6160c0`, from 2026-10-13 and in 0.2.0b1; `v0.3.0`, commit
 `2fd705e`, built from source, before that). The full hash
 is the one line of `imtypeset.ref`, which the CI workflow's by-hand
@@ -580,7 +580,7 @@ names `make bootstrap`. `make venv-info` says what the others will use.
 `pyproject.toml` states floors for `markdown-it-py`, `fonttools` and the dev
 tools, and **two exact pins that move together: `imgui-bundle==1.92.900`**
 (since 2026-10-11; it was the floor `>=1.92.900` before) **and
-`imtypeset==0.4.3.192900`** (at 0.2.0, 0.3.0, 0.4.0, 0.5.0 and 0.5.1; `0.4.1.192900` from 2026-10-13; under a platform marker;
+`imtypeset==0.4.3.192900`** (at 0.2.0, 0.3.0, 0.4.0, 0.5.0, 0.5.1 and 0.5.2; `0.4.1.192900` from 2026-10-13; under a platform marker;
 "Packaging" below). An imtypeset wheel is built for ONE imgui-bundle wheel,
 says which in its fourth number, and checks at import that it is the one
 running, so a range promised what the pairing cannot keep. An upgrade
@@ -607,9 +607,10 @@ is published.
 
 ### The version, and a file to require
 
-`imscribe.__version__` is `0.5.1` (made 2026-12-30: a fix to 0.5.0's Markdown copy of a
-heading set as another level; it is on PyPI only once the owner has pushed the
-tag `v0.5.1`; `0.5.0` (also made 2026-12-30, not yet released: public API,
+`imscribe.__version__` is `0.5.2` (made 2027-01-02: a partial Markdown copy escapes only what
+the view's reader reads as a mark; it is on PyPI only once the owner has pushed the
+tag `v0.5.2`; `0.5.1` (made 2026-12-30: a fix to 0.5.0's Markdown copy of a
+heading set as another level); `0.5.0` (also made 2026-12-30, not yet released: public API,
 `CopySource` and `TypesetView.set_document(copy_source=)`); `0.4.0` from 2026-12-13 (`TypesetView.handle_keys`,
 `selected_markdown` and `copy_format`), `0.3.0` from 2026-11-30,
 `0.2.0` from 2026-10-14, `0.2.0b1` from 2026-10-13, `0.2.0.dev0`
@@ -706,7 +707,7 @@ none (imtypeset's rule, its `docs/sidecar.md` section 11; imscribe's T7):
 |---|---|---|
 | `imgui-bundle` | `==1.92.900` | the imtypeset library is linked against that wheel's extension module and refuses any other at import. imscribe's own metadata states this pin |
 | `imtypeset` | `==0.4.3.192900` | the fourth number is the imgui-bundle line the wheel was built for (`1.92.900`), and that wheel itself requires `imgui-bundle==1.92.900`. `imtypeset==0.4.3` matches nothing. **Never upgrade imtypeset alone** (`pip install -U imtypeset`): the resolver takes the newest line and replaces the application's imgui-bundle. Move the two pins together. imscribe's own metadata states this pin since 2026-10-13, and refuses a library older than 0.4 at its gate |
-| `imscribe` | `==0.5.1` | the beta `0.2.0b1` is on PyPI too, and pip takes it only with `--pre` or the exact version; it requires imtypeset 0.4.1, which installs only on CPython 3.11 |
+| `imscribe` | `==0.5.2` | the beta `0.2.0b1` is on PyPI too, and pip takes it only with `--pre` or the exact version; it requires imtypeset 0.4.1, which installs only on CPython 3.11 |
 
 imscribe's metadata lists imtypeset as a **hard dependency under a platform
 marker** (since 2026-10-13; not an extra, because there is no other
